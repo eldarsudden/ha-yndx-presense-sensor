@@ -6,11 +6,13 @@ from pathlib import Path
 import voluptuous as vol
 
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace import LOVELACE_DATA, MODE_STORAGE
 from homeassistant.components.matter.helpers import get_matter
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.loader import async_get_integration
 
 from .protocol import is_yndx_00525, radar_snapshot
 
@@ -36,6 +38,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
         )
         hass.data[DOMAIN] = True
+    await _register_dashboard_resource(hass)
 
     async def snapshot(call: ServiceCall) -> dict:
         if not hass.config_entries.async_loaded_entries("matter"):
@@ -79,6 +82,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         supports_response=SupportsResponse.ONLY,
     )
     return True
+
+
+async def _register_dashboard_resource(hass: HomeAssistant) -> None:
+    """Register or update this module in the UI-managed resource collection."""
+    lovelace = hass.data.get(LOVELACE_DATA)
+    if hass.http is None or lovelace is None or lovelace.resource_mode != MODE_STORAGE:
+        return
+    integration = await async_get_integration(hass, DOMAIN)
+    url = f"{CARD_URL}?v={integration.version}"
+    resources = lovelace.resources
+    await resources.async_get_info()
+    for item in resources.async_items():
+        if item["url"].partition("?")[0] != CARD_URL:
+            continue
+        if item["url"] != url or item["type"] != "module":
+            await resources.async_update_item(
+                item["id"], {"url": url, "res_type": "module"}
+            )
+        return
+    await resources.async_create_item({"url": url, "res_type": "module"})
 
 
 async def _read_radar_attributes(client, node_id: int, attributes: dict) -> dict:
