@@ -1,0 +1,14 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Yandex YNDX-00525",
+        "description": "Use the Yandex radar sensors already commissioned in Home Assistant Matter."
+      }
+    },
+    "abort": {
+      "matter_not_loaded": "Set up and load the Matter integration first.",
+      "single_instance_allowed": "The YNDX-00525 integration is already configured."
+    }
+  }
+}

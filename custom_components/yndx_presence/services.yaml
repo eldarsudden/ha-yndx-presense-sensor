@@ -1,0 +1,17 @@
+radar_snapshot:
+  name: Matter radar snapshot
+  description: Inspect cached YNDX-00525 radar attributes and optionally read selected attributes directly.
+  fields:
+    node_id:
+      name: Matter node ID
+      description: Required when Home Assistant has more than one YNDX-00525.
+      selector:
+        number:
+          min: 1
+          mode: box
+    read_device:
+      name: Read directly from device
+      description: Also read vendor radar attributes on the main endpoint through the active Matter fabric.
+      default: false
+      selector:
+        boolean:

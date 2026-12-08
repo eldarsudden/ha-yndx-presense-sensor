@@ -1,0 +1,15 @@
+{
+  "domain": "yndx_presence",
+  "name": "Yandex YNDX-00525 (Matter)",
+  "after_dependencies": ["frontend", "http", "lovelace"],
+  "codeowners": ["@eldarsudden"],
+  "config_flow": true,
+  "dependencies": ["matter"],
+  "documentation": "https://github.com/eldarsudden/ha-yndx-presense-sensor",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/eldarsudden/ha-yndx-presense-sensor/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

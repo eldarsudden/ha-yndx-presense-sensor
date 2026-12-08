@@ -1,0 +1,14 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Яндекс YNDX-00525",
+        "description": "Используйте радары Яндекса, уже добавленные в Matter в Home Assistant."
+      }
+    },
+    "abort": {
+      "matter_not_loaded": "Сначала настройте и запустите интеграцию Matter.",
+      "single_instance_allowed": "Интеграция YNDX-00525 уже настроена."
+    }
+  }
+}
