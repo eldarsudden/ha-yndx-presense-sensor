@@ -1,4 +1,4 @@
-"""Read Home with Alice map data through an existing Yandex Station session."""
+"""Read radar maps through Matter or an existing Yandex Station session."""
 
 import asyncio
 from math import isfinite
@@ -12,14 +12,14 @@ from homeassistant.components import websocket_api
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .matter import available_radar
+from .protocol import MAP_PATHS, ZONE_PATHS, decode_matter_map
 
 YANDEX = "yandex_station"
 CAP_ZONE = "devices.capabilities.presence_zone"
 CAP_PLAN = "devices.capabilities.planar_view"
 POLYGON = "presence.zone_shapes.types.polygon"
-CACHE_KEY = "yndx_presence_alice_maps"
+CACHE_KEY = "yndx_presence_radar_maps"
 ENDPOINT = re.compile(r"(.+)_([1-6])$")
-ZONE_PATHS = {endpoint: f"{endpoint}/{0x132FFC08}/{0x132F0003}" for endpoint in range(2, 7)}
 
 
 def capability(device, kind):
@@ -151,27 +151,24 @@ async def detailed_device(quasar, record):
     return {**record, **nested, "capabilities": list(by_type.values())}
 
 
-async def empty_matter_zone_endpoints(hass, serial):
-    """Find slots that the radar explicitly reports as unconfigured."""
+async def read_matter_geometry(hass, serial):
+    """Refresh geometry for the selected radar, with a fallback to node data."""
     radar = available_radar(hass, serial)
     if radar is None:
-        return set()
+        return {}
     client, node = radar
+    attributes = {path: node.node_data.attributes[path] for path in MAP_PATHS if path in node.node_data.attributes}
     try:
-        values = await asyncio.wait_for(client.read_attribute(node.node_id, list(ZONE_PATHS.values())), 4)
+        values = await asyncio.wait_for(client.read_attribute(node.node_id, MAP_PATHS), 4)
     except Exception:
-        return set()
-    if not isinstance(values, dict):
-        return set()
-    return {endpoint for endpoint, path in ZONE_PATHS.items() if values.get(path) == []}
+        return attributes
+    if isinstance(values, dict):
+        attributes.update(values)
+    return attributes
 
 
-async def read_map(hass, device_id, serial):
+async def read_alice_map(hass, serial, matter_geometry):
     """Use the loaded Yandex Station integration for the matching physical radar."""
-    cache = hass.data.setdefault(CACHE_KEY, {})
-    now = monotonic()
-    if (cached := cache.get(device_id)) and now - cached[0] < 60:
-        return cached[1]
     for entry in hass.config_entries.async_loaded_entries(YANDEX):
         quasar = hass.data.get(YANDEX, {}).get(entry.unique_id)
         if quasar is None:
@@ -179,27 +176,43 @@ async def read_map(hass, device_id, serial):
         root, children = radar_records(quasar.devices or [], serial)
         if root is None:
             continue
-        empty_endpoints, root, *results = await asyncio.gather(
-            empty_matter_zone_endpoints(hass, serial),
+        root, *results = await asyncio.gather(
             detailed_device(quasar, root),
             *(detailed_device(quasar, child) for child in children.values()),
         )
-        result = map_data(root, dict(zip(children, results, strict=True)), empty_endpoints)
-        cache[device_id] = (now, result)
-        return result
+        empty_endpoints = {
+            endpoint for endpoint, path in ZONE_PATHS.items()
+            if endpoint != 1 and matter_geometry.get(path) == []
+        }
+        return map_data(root, dict(zip(children, results, strict=True)), empty_endpoints)
     return None
+
+
+async def read_map(hass, device_id, serial, use_alice=True):
+    """Return local geometry unless the card requests the Alice map."""
+    cache = hass.data.setdefault(CACHE_KEY, {})
+    key = (device_id, use_alice)
+    if (cached := cache.get(key)) and monotonic() - cached[0] < 60:
+        return cached[1]
+    geometry = await read_matter_geometry(hass, serial)
+    result = await read_alice_map(hass, serial, geometry) if use_alice else None
+    if result is None:
+        result = decode_matter_map(geometry)
+    cache[key] = (monotonic(), result)
+    return result
 
 
 @websocket_api.websocket_command({
     probatio.Required("type"): "yndx_presence/alice_map",
     probatio.Required("device_id"): str,
+    probatio.Optional("use_alice", default=True): bool,
 })
 @websocket_api.async_response
 async def websocket_alice_map(hass, connection, message):
     """Return map data only to users who can read the selected Matter radar."""
     device_id = message["device_id"]
     serial = radar_serial_for_user(hass, connection.user, device_id)
-    result = await read_map(hass, device_id, serial) if serial else None
+    result = await read_map(hass, device_id, serial, message["use_alice"]) if serial else None
     connection.send_result(message["id"], result)
 
 

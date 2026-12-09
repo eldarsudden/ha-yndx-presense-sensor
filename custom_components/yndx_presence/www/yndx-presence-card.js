@@ -10,7 +10,7 @@ const LABELS = {
   en: {
     room: "Whole room", on: "Occupied", off: "Clear",
     unavailable: "Unavailable", zone: "Zone", map: "Room map",
-    zones: "Zones", monitoring: "Monitoring", alice: "Alice", local: "Local layout",
+    zones: "Zones", monitoring: "Monitoring",
     exclusion: "Exclusion zones", targets: "Live targets",
     device: "Device", start: "Start tracking", stop: "Stop tracking", live: "Tracking on",
     external: "Tracking started in another app", idle: "Tracking off",
@@ -21,7 +21,7 @@ const LABELS = {
   ru: {
     room: "Вся комната", on: "Есть люди", off: "Свободно",
     unavailable: "Нет данных", zone: "Зона", map: "Карта комнаты",
-    zones: "Зоны", monitoring: "Поле обзора", alice: "Алиса", local: "Локальная карта",
+    zones: "Зоны", monitoring: "Поле обзора",
     exclusion: "Зоны исключения", targets: "Цели в реальном времени",
     device: "Устройство", start: "Включить трекинг", stop: "Остановить трекинг", live: "Трекинг включён",
     external: "Трекинг запущен в другом приложении", idle: "Трекинг выключен",
@@ -279,6 +279,7 @@ class YndxPresenceCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this.refreshRadarMap();
     this.scheduleTracking();
   }
 
@@ -310,6 +311,7 @@ class YndxPresenceCard extends HTMLElement {
         this.scheduleTracking();
         return;
       }
+      this.refreshRadarMap();
       const request = this.home.callWS({ type: "yndx_presence/live_targets", device_id: device });
       this.trackingRequest = request;
       const sample = await request.catch(() => null);
@@ -401,7 +403,7 @@ class YndxPresenceCard extends HTMLElement {
     this.config = { ...config, zones: config.device ? layout : normalized };
     this.renderKey = undefined;
     this.refreshDeviceBinding();
-    this.refreshAliceMap();
+    this.refreshRadarMap();
     this.render();
     this.scheduleTracking();
   }
@@ -409,26 +411,37 @@ class YndxPresenceCard extends HTMLElement {
   set hass(hass) {
     this.home = hass;
     this.refreshDeviceBinding();
-    this.refreshAliceMap();
+    this.refreshRadarMap();
     this.render();
     this.scheduleTracking();
   }
 
-  refreshAliceMap() {
+  refreshRadarMap() {
     const device = this.config?.device;
     if (!device || !this.home?.callWS) return;
+    const useAlice = this.config.use_alice_map === true;
+    const key = JSON.stringify([device, useAlice]);
     const now = Date.now();
-    if (this.aliceDevice === device && now - this.aliceLastRead < 60_000) return;
-    if (this.aliceDevice !== device) this.aliceMap = undefined;
-    this.aliceDevice = device;
-    this.aliceLastRead = now;
-    const request = this.home.callWS({ type: "yndx_presence/alice_map", device_id: device });
-    this.aliceRequest = request;
+    if (this.mapRequestKey === key && (this.mapRequest || now - this.mapLastRead < 60_000)) return;
+    if (this.mapRequestKey !== key) {
+      this.radarMap = undefined;
+      this.layer = undefined;
+    }
+    this.mapRequestKey = key;
+    const request = this.home.callWS({
+      type: "yndx_presence/alice_map", device_id: device, use_alice: useAlice,
+    });
+    this.mapRequest = request;
     request.then((map) => {
-      if (this.aliceRequest !== request) return;
-      this.aliceMap = map;
+      if (this.mapRequest !== request) return;
+      this.radarMap = map;
+      if (this.layer === "exclusions" && !map?.zones.some(isExclusion)) this.layer = undefined;
       this.render();
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => {
+      if (this.mapRequest !== request) return;
+      this.mapRequest = undefined;
+      this.mapLastRead = Date.now();
+    });
   }
 
   refreshDeviceBinding() {
@@ -476,13 +489,16 @@ class YndxPresenceCard extends HTMLElement {
     const binding = config.device && this.bindingDevice === config.device ? this.binding : undefined;
     const room = config.device ? binding?.entity : config.entity;
     const illuminance = config.device ? binding?.illuminance : config.illuminance;
-    const alice = config.device && this.aliceDevice === config.device ? this.aliceMap : undefined;
-    const importedByEndpoint = new Map((alice?.zones ?? []).filter(({ endpoint }) => endpoint)
+    const geometry = config.device ? this.radarMap : undefined;
+    const importedByEndpoint = new Map((geometry?.zones ?? []).filter(({ endpoint }) => endpoint)
       .map((zone) => [zone.endpoint, zone]));
+    const emptyEndpoints = geometry?.empty_endpoints;
     const zones = config.device
       ? config.zones.map((zone) => ({ ...zone, entity: binding?.zones[zone.index] }))
         .filter((zone) => zone.entity && !zone.hidden &&
-          (!alice || zone.name || zone.rect || zone.cells?.length || importedByEndpoint.has(zone.index + 2)))
+          (zone.name || zone.rect || zone.cells?.length ||
+            (emptyEndpoints ? !emptyEndpoints.includes(zone.index + 2)
+              : !geometry || importedByEndpoint.has(zone.index + 2))))
       : config.zones;
     const light = home.states[illuminance];
     const lightText = light && !["unknown", "unavailable"].includes(light.state)
@@ -492,9 +508,9 @@ class YndxPresenceCard extends HTMLElement {
     const title = config.title || home.devices?.[config.device]?.name_by_user ||
       home.devices?.[config.device]?.name || "YNDX-00525";
     const devicePage = config.device || home.entities?.[config.entity]?.device_id;
-    const showZones = this.layer !== "monitoring" || !alice?.boundary?.length;
+    const showZones = this.layer !== "monitoring" || !geometry?.boundary?.length;
     const showExclusions = this.layer === "exclusions";
-    const key = JSON.stringify([locale, title, message, lightText, devicePage, showZones, showExclusions, alice, ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
+    const key = JSON.stringify([locale, title, message, lightText, devicePage, showZones, showExclusions, geometry, ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
     if (key === this.renderKey) return;
     this.renderKey = key;
 
@@ -526,24 +542,24 @@ class YndxPresenceCard extends HTMLElement {
       header.append(actions);
     }
     const frame = create("div", "map-frame");
-    const map = create("div", alice?.boundary?.length ? "map has-coverage" : "map");
+    const map = create("div", geometry?.boundary?.length ? "map has-coverage" : "map");
     map.setAttribute("role", "group");
     map.setAttribute("aria-label", labels.map);
     const list = create("ul");
-    addScale(frame, map, alice?.scale);
+    addScale(frame, map, geometry?.scale);
     frame.append(map);
-    if (alice?.scale?.radar) {
+    if (geometry?.scale?.radar) {
       const radar = create("span", "radar-marker");
-      const [x, y] = alice.scale.radar;
+      const [x, y] = geometry.scale.radar;
       radar.style.left = `${x}%`;
       radar.style.top = `${y}%`;
       map.append(radar);
     }
-    if (alice?.boundary?.length) {
-      map.append(polygonArea(alice.boundary, undefined, undefined, "map-boundary"));
-      if (!showZones) map.append(polygonOutline(alice.boundary));
+    if (geometry?.boundary?.length) {
+      map.append(polygonArea(geometry.boundary, undefined, undefined, "map-boundary"));
+      if (!showZones) map.append(polygonOutline(geometry.boundary));
     }
-    for (const zone of alice?.zones ?? []) {
+    for (const zone of geometry?.zones ?? []) {
       if (isExclusion(zone) && showZones && zone.points?.length && zone.enabled) {
         map.append(polygonArea(zone.points, "var(--error-color, #d65b69)"), polygonOutline(zone.points, "exclusion-outline"));
       } else if (showZones && !showExclusions && !zone.endpoint && zone.points?.length && zone.enabled) {
@@ -590,7 +606,7 @@ class YndxPresenceCard extends HTMLElement {
     const focused = this.shadowRoot.activeElement?.dataset;
     this.card.replaceChildren(header);
     if (this.trackingStatus) this.card.append(this.trackingStatus);
-    if (alice?.boundary?.length) {
+    if (geometry?.boundary?.length) {
       const layers = create("div", "layer-bar");
       const button = (layer, text, active) => {
         const node = create("button", "", text);
@@ -604,7 +620,7 @@ class YndxPresenceCard extends HTMLElement {
         return node;
       };
       layers.append(button("zones", labels.zones, showZones && !showExclusions));
-      if (alice.zones.some((zone) => isExclusion(zone) && zone.points?.length)) {
+      if (geometry.zones.some((zone) => isExclusion(zone) && zone.points?.length)) {
         layers.append(button("exclusions", labels.exclusion, showExclusions));
       }
       layers.append(button("monitoring", labels.monitoring, !showZones));
@@ -673,6 +689,8 @@ class YndxPresenceEditor extends HTMLElement {
     this.cursor = 0;
     this.device = create("select");
     this.titleField = create("input");
+    this.aliceMap = create("input");
+    this.aliceMap.type = "checkbox";
     this.zonePicker = create("select");
     this.zoneName = create("input");
     this.zoneHidden = create("input");
@@ -695,6 +713,8 @@ class YndxPresenceEditor extends HTMLElement {
     this.undoButton = this.button("Undo drawing", () => this.undoDrawing());
     const fields = create("div", "fields");
     fields.append(labeledInput("YNDX-00525 device", this.device), labeledInput("Card title", this.titleField));
+    this.aliceOption = labeledInput("Use Home with Alice map", this.aliceMap);
+    this.aliceOption.className = "checkbox";
     const zoneFields = create("div", "fields");
     const hidden = labeledInput("Hide zone", this.zoneHidden);
     hidden.className = "checkbox";
@@ -706,12 +726,13 @@ class YndxPresenceEditor extends HTMLElement {
     help.id = "drawing-help";
     this.drawing.append(zoneFields, this.map, toolbar, help);
     this.legacy = create("p", "help", "This card uses entity IDs. Edit its configuration in YAML or add a new card to use the device-based map editor.");
-    this.shadowRoot.append(style, fields, this.drawing, this.legacy);
+    this.shadowRoot.append(style, fields, this.aliceOption, this.drawing, this.legacy);
     this.device.addEventListener("change", () => {
       this.previousLayout = undefined;
       this.update({ ...this.config, device: this.device.value });
     });
     this.titleField.addEventListener("change", () => this.update({ ...this.config, title: this.titleField.value }));
+    this.aliceMap.addEventListener("change", () => this.update({ ...this.config, use_alice_map: this.aliceMap.checked }));
     this.zonePicker.addEventListener("change", () => {
       this.selectedZone = Number(this.zonePicker.value);
       this.refresh();
@@ -776,6 +797,8 @@ class YndxPresenceEditor extends HTMLElement {
     this.legacy.hidden = !legacy;
     this.device.disabled = legacy;
     this.drawing.hidden = legacy || !this.config.device;
+    this.aliceOption.hidden = this.drawing.hidden;
+    this.aliceMap.checked = this.config.use_alice_map === true;
     this.titleField.value = this.config.title || "";
     if (this.drawing.hidden) return;
     const layout = this.cellSets();

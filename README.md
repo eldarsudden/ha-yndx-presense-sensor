@@ -2,7 +2,7 @@
 
 A presence map for the Yandex radar sensor, inspired by [ha-aqara-fp400](https://github.com/RAR/ha-aqara-fp400). The dashboard card highlights occupied zones using the sensor's existing Matter entities. The integration also adds an action that reads vendor-specific attributes through the existing Matter controller.
 
-Set the sensor's detection zones in the Home with Alice app. With the optional [Yandex Station integration](https://github.com/AlexxIT/YandexStation) loaded and signed in to the same home, the card reads the matching radar's configured zone names and available polygons. Matter supplies the occupancy states and any active live target reports.
+Once the sensor is paired with Home Assistant, the card reads its map and occupancy locally over Matter. Home with Alice can still configure zones on the same radar. Enable **Use Home with Alice map** in the card editor to display the matching map, names, and zone types from the optional [Yandex Station integration](https://github.com/AlexxIT/YandexStation).
 
 ## Requirements
 
@@ -34,14 +34,16 @@ If there is one YNDX-00525 on Matter, the card selects it automatically. If ther
 
 Select **Device** in the card header to open that radar's device page in Home Assistant.
 
-The card matches the Matter radar to the Yandex device by serial number, so each card uses the selected radar's zones. The map uses the reported field of view, grid spacing, sensor position, and range. The layer buttons show detection, exclusion, or monitoring geometry when Yandex provides it. A zone can appear in the list with only a name if the radar does not report its slot as empty. When Yandex provides the polygon, it takes precedence over any local layout for that zone.
+Each card reads the selected radar's field of view, grid, origin, range, and available zone polygons. In the default Matter mode, zones use numbered labels or names you enter in the card editor. The map refreshes automatically so zone changes made in Home with Alice can appear in Home Assistant. Matter Server must support reading the sensor's vendor-specific structures to display the local map.
 
-To supply a display-only layout for a missing polygon, edit the card, select a zone, and click or drag on the grid. To paint with a keyboard, focus the grid, move with the arrow keys, and press Space. You can hide a zone, erase cells, clear the selected zone, or undo the last drawing change. Select **Save** in the Home Assistant card editor to keep the layout.
+The optional Alice mode matches the radar by serial number and uses the signed-in Yandex Station session to display named and typed zones, including exclusion zones when available. It falls back to Matter if the Alice map is unavailable. A polygon reported by the selected source takes precedence over the display-only layout for that zone.
+
+To supply a display-only layout for a missing polygon, edit the card, select a zone, and click or drag on the grid. To paint with a keyboard, focus the grid, move with the arrow keys, and press Space. You can hide a zone, erase cells, clear the selected zone, or undo the last drawing change. Select **Save** in the Home Assistant card editor to keep the layout. To change where the radar detects presence, edit the device's zones in Home with Alice.
 
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.5.1` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.6.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 
