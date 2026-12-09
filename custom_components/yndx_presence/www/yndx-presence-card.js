@@ -12,6 +12,9 @@ const LABELS = {
     unavailable: "Unavailable", zone: "Zone", map: "Room map",
     zones: "Zones", monitoring: "Monitoring", alice: "Alice", local: "Local layout",
     exclusion: "Exclusion zones", targets: "Live targets",
+    device: "Device", start: "Start tracking", stop: "Stop tracking", live: "Tracking on",
+    external: "Tracking started in another app", idle: "Tracking off",
+    stopping: "Stopping…", changing: "Updating…", trackError: "Could not change tracking",
     selectDevice: "Select a YNDX-00525 device in the card editor.",
     loading: "Loading Matter sensors…", noSensors: "No room occupancy sensor found for this device.",
   },
@@ -20,6 +23,9 @@ const LABELS = {
     unavailable: "Нет данных", zone: "Зона", map: "Карта комнаты",
     zones: "Зоны", monitoring: "Поле обзора", alice: "Алиса", local: "Локальная карта",
     exclusion: "Зоны исключения", targets: "Цели в реальном времени",
+    device: "Устройство", start: "Включить трекинг", stop: "Остановить трекинг", live: "Трекинг включён",
+    external: "Трекинг запущен в другом приложении", idle: "Трекинг выключен",
+    stopping: "Останавливается…", changing: "Обновление…", trackError: "Не удалось изменить трекинг",
     selectDevice: "Выберите YNDX-00525 в редакторе карточки.",
     loading: "Загружаем сенсоры Matter…", noSensors: "У этого устройства не найден сенсор присутствия в комнате.",
   },
@@ -174,6 +180,14 @@ const STYLES = `
   .summary { color: var(--secondary-text-color); font-size: .9rem; }
   .source { color: var(--secondary-text-color); border-radius: 999px; padding: 5px 10px;
     background: var(--secondary-background-color); font-size: .78rem; }
+  .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .device-link { color: var(--primary-color); padding: 6px 0; }
+  .tracking-control { font: inherit; color: var(--primary-text-color); padding: 6px 10px; cursor: pointer;
+    background: var(--secondary-background-color); border: 1px solid var(--divider-color); border-radius: 7px; }
+  .tracking-control[aria-pressed="true"] { border-color: var(--primary-color); }
+  .tracking-control:disabled { opacity: .6; cursor: default; }
+  .tracking-status { margin-top: 10px; color: var(--secondary-text-color); font-size: .9rem; }
+  .tracking-status[data-error="true"] { color: var(--error-color, #b83f4a); }
   .layer-bar { display: flex; gap: 6px; margin: 14px 0 10px; padding: 4px; border-radius: 10px;
     background: var(--secondary-background-color); }
   .layer-bar button { border: 0; border-radius: 7px; padding: 7px 12px; cursor: pointer; font: inherit;
@@ -277,13 +291,17 @@ class YndxPresenceCard extends HTMLElement {
     this.trackingTimer = undefined;
     this.trackingRequest = undefined;
     this.trackedTargets = [];
+    this.trackingSample = undefined;
+    this.trackingChange = undefined;
+    this.trackingError = undefined;
     this.paintTracking();
+    this.paintTrackingControls();
   }
 
   scheduleTracking() {
     const device = this.config?.device;
     if (!device || !this.isConnected || !this.home?.callWS ||
-        this.trackingRequest || this.trackingTimer !== undefined) return;
+        this.trackingRequest || this.trackingChange || this.trackingTimer !== undefined) return;
     this.trackingTimer = setTimeout(async () => {
       this.trackingTimer = undefined;
       if (document.hidden) {
@@ -297,8 +315,10 @@ class YndxPresenceCard extends HTMLElement {
       const sample = await request.catch(() => null);
       if (this.trackingRequest !== request) return;
       this.trackingRequest = undefined;
+      this.trackingSample = sample;
       this.trackedTargets = sample?.active ? sample.targets : [];
       this.paintTracking();
+      this.paintTrackingControls();
       this.scheduleTracking();
     }, 1000);
   }
@@ -312,6 +332,57 @@ class YndxPresenceCard extends HTMLElement {
       return marker;
     });
     this.trackingLayer.replaceChildren(...markers);
+  }
+
+  paintTrackingControls() {
+    if (!this.trackingButton || !this.trackingStatus) return;
+    const labels = this.trackingLabels;
+    const sample = this.trackingSample;
+    const managed = Boolean(sample?.managed);
+    this.trackingButton.textContent = this.trackingChange ? labels.changing : managed ? labels.stop : labels.start;
+    this.trackingButton.setAttribute("aria-pressed", String(managed));
+    this.trackingButton.disabled = Boolean(
+      this.trackingChange || !sample?.can_control || !sample.available || (sample.active && !managed),
+    );
+    const left = sample?.seconds_left ?? 0;
+    const remaining = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    const count = this.trackedTargets?.length ?? 0;
+    const status = managed
+      ? left > 0 ? `${labels.live} · ${remaining} · ${labels.targets}: ${count}` : labels.stopping
+      : sample?.active ? `${labels.external} · ${labels.targets}: ${count}`
+      : sample?.available ? labels.idle : labels.unavailable;
+    this.trackingStatus.dataset.error = String(Boolean(this.trackingError));
+    this.trackingStatus.textContent = this.trackingError ? `${labels.trackError}: ${this.trackingError}` : status;
+  }
+
+  async toggleTracking() {
+    if (this.trackingButton?.disabled || this.trackingChange) return;
+    const device = this.config.device;
+    const enabled = !this.trackingSample?.managed;
+    this.trackingRequest = undefined;
+    clearTimeout(this.trackingTimer);
+    this.trackingTimer = undefined;
+    this.trackingError = undefined;
+    const request = this.home.callWS({ type: "yndx_presence/set_tracking", device_id: device, enabled });
+    this.trackingChange = request;
+    this.paintTrackingControls();
+    try {
+      const status = await request;
+      if (this.trackingChange !== request) return;
+      this.trackingSample = { ...this.trackingSample, ...status, active: status.managed };
+      if (!status.managed) {
+        this.trackedTargets = [];
+        this.paintTracking();
+      }
+    } catch (error) {
+      if (this.trackingChange === request) this.trackingError = error?.message || String(error);
+    } finally {
+      if (this.trackingChange === request) {
+        this.trackingChange = undefined;
+        this.paintTrackingControls();
+        this.scheduleTracking();
+      }
+    }
   }
 
   setConfig(config) {
@@ -420,9 +491,10 @@ class YndxPresenceCard extends HTMLElement {
       : config.device ? binding ? labels.noSensors : labels.loading : labels.selectDevice;
     const title = config.title || home.devices?.[config.device]?.name_by_user ||
       home.devices?.[config.device]?.name || "YNDX-00525";
+    const devicePage = config.device || home.entities?.[config.entity]?.device_id;
     const showZones = this.layer !== "monitoring" || !alice?.boundary?.length;
     const showExclusions = this.layer === "exclusions";
-    const key = JSON.stringify([locale, title, message, lightText, showZones, showExclusions, alice, ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
+    const key = JSON.stringify([locale, title, message, lightText, devicePage, showZones, showExclusions, alice, ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
     if (key === this.renderKey) return;
     this.renderKey = key;
 
@@ -433,7 +505,26 @@ class YndxPresenceCard extends HTMLElement {
       create("div", "summary", [message, lightText].filter(Boolean).join(" · ")),
     );
     header.append(heading);
-    if (config.device) header.append(create("span", "source", alice ? labels.alice : labels.local));
+    this.trackingButton = undefined;
+    this.trackingStatus = undefined;
+    if (devicePage) {
+      const actions = create("div", "header-actions");
+      const link = create("a", "device-link", labels.device);
+      link.href = `/config/devices/device/${encodeURIComponent(devicePage)}`;
+      link.dataset.deviceLink = "true";
+      actions.append(link);
+      if (config.device) {
+        this.trackingLabels = labels;
+        this.trackingButton = create("button", "tracking-control");
+        this.trackingButton.type = "button";
+        this.trackingButton.dataset.trackingControl = "true";
+        this.trackingButton.addEventListener("click", () => this.toggleTracking());
+        this.trackingStatus = create("div", "tracking-status");
+        actions.append(this.trackingButton);
+        this.paintTrackingControls();
+      }
+      header.append(actions);
+    }
     const frame = create("div", "map-frame");
     const map = create("div", alice?.boundary?.length ? "map has-coverage" : "map");
     map.setAttribute("role", "group");
@@ -498,6 +589,7 @@ class YndxPresenceCard extends HTMLElement {
     this.paintTracking();
     const focused = this.shadowRoot.activeElement?.dataset;
     this.card.replaceChildren(header);
+    if (this.trackingStatus) this.card.append(this.trackingStatus);
     if (alice?.boundary?.length) {
       const layers = create("div", "layer-bar");
       const button = (layer, text, active) => {
@@ -520,7 +612,9 @@ class YndxPresenceCard extends HTMLElement {
     }
     if (config.device || map.children.length > 1) this.card.append(frame);
     if (list.children.length) this.card.append(list);
-    if (focused?.entity || focused?.layer) {
+    if (focused?.trackingControl) this.trackingButton?.focus({ preventScroll: true });
+    else if (focused?.deviceLink) this.card.querySelector(".device-link")?.focus({ preventScroll: true });
+    else if (focused?.entity || focused?.layer) {
       Array.from(this.card.querySelectorAll("button")).find(
         (button) => focused.layer ? button.dataset.layer === focused.layer
           : button.dataset.entity === focused.entity && button.dataset.view === focused.view,

@@ -180,14 +180,14 @@ async def websocket_alice_map(hass, connection, message):
     connection.send_result(message["id"], result)
 
 
-def radar_serial_for_user(hass, user, device_id):
-    """Find the radar only if the caller can read its primary Matter sensor."""
+def radar_serial_for_user(hass, user, device_id, permission=POLICY_READ):
+    """Find the radar only if the caller has the requested sensor permission."""
     device = dr.async_get(hass).async_get(device_id)
     if device is None or device.model != "YNDX-00525" or not device.serial_number:
         return None
     if any(
         entry.platform == "matter" and entry.unique_id.endswith("-1-OccupancySensor-1030-0")
-        and user.permissions.check_entity(entry.entity_id, POLICY_READ)
+        and user.permissions.check_entity(entry.entity_id, permission)
         for entry in er.async_entries_for_device(er.async_get(hass), device_id)
     ):
         return device.serial_number

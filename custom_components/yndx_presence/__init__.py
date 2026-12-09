@@ -10,6 +10,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace import LOVELACE_DATA, MODE_STORAGE
 from homeassistant.components.matter.helpers import get_matter
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
@@ -17,7 +18,7 @@ from homeassistant.loader import async_get_integration
 
 from .alice import websocket_alice_map
 from .protocol import is_yndx_00525, radar_snapshot
-from .tracking import websocket_live_targets
+from .tracking import stop_all_tracking, websocket_live_targets, websocket_set_tracking
 
 DOMAIN = "yndx_presence"
 CARD_URL = f"/{DOMAIN}/yndx-presence-card.js"
@@ -33,6 +34,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Register the read-only dashboard map and tracking commands."""
     websocket_api.async_register_command(hass, websocket_alice_map)
     websocket_api.async_register_command(hass, websocket_live_targets)
+    websocket_api.async_register_command(hass, websocket_set_tracking)
     return True
 
 
@@ -48,6 +50,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         hass.data[DOMAIN] = True
     await _register_dashboard_resource(hass)
+
+    async def stop_tracking_on_shutdown(event):
+        await stop_all_tracking(hass)
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop_tracking_on_shutdown))
 
     async def snapshot(call: ServiceCall) -> dict:
         if not hass.config_entries.async_loaded_entries("matter"):
@@ -139,5 +146,6 @@ async def _read_radar_attributes(client, node_id: int, attributes: dict) -> dict
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Remove the action when the integration is unloaded."""
+    await stop_all_tracking(hass)
     hass.services.async_remove(DOMAIN, SERVICE_SNAPSHOT)
     return True
