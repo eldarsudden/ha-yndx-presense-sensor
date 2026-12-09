@@ -12,16 +12,15 @@ import probatio
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import websocket_api
-from homeassistant.components.matter.helpers import get_matter
 from homeassistant.exceptions import HomeAssistantError
 
 from .alice import radar_serial_for_user
+from .matter import available_radar
 from .protocol import (
     RADAR_BOUNDS,
     TRACKED_TARGETS,
     TRACKING_INTERVAL,
     decode_tracking,
-    is_yndx_00525,
 )
 
 CACHE_KEY = "yndx_presence_tracking"
@@ -47,18 +46,6 @@ def tracking_state(hass, serial):
     if serial not in states:
         states[serial] = TrackingState()
     return states[serial]
-
-
-def available_radar(hass, serial):
-    """Resolve the current Matter client and node, including after reconnects."""
-    if not hass.config_entries.async_loaded_entries("matter"):
-        return None
-    client = get_matter(hass).matter_client
-    for node in client.get_nodes():
-        attributes = node.node_data.attributes
-        if node.available and attributes.get("0/40/15") == serial and is_yndx_00525(attributes):
-            return client, node
-    return None
 
 
 def session_status(state):

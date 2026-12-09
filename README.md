@@ -34,14 +34,14 @@ If there is one YNDX-00525 on Matter, the card selects it automatically. If ther
 
 Select **Device** in the card header to open that radar's device page in Home Assistant.
 
-The card matches the Matter radar to the Yandex device by serial number, so each card uses the selected radar's zones. The map uses the reported field of view, grid spacing, sensor position, and range. The layer buttons show detection, exclusion, or monitoring geometry when Yandex provides it. A zone appears in the list if Yandex reports its name but omits its shape. When Yandex provides the polygon, it takes precedence over any local layout for that zone.
+The card matches the Matter radar to the Yandex device by serial number, so each card uses the selected radar's zones. The map uses the reported field of view, grid spacing, sensor position, and range. The layer buttons show detection, exclusion, or monitoring geometry when Yandex provides it. A zone can appear in the list with only a name if the radar does not report its slot as empty. When Yandex provides the polygon, it takes precedence over any local layout for that zone.
 
 To supply a display-only layout for a missing polygon, edit the card, select a zone, and click or drag on the grid. To paint with a keyboard, focus the grid, move with the arrow keys, and press Space. You can hide a zone, erase cells, clear the selected zone, or undo the last drawing change. Select **Save** in the Home Assistant card editor to keep the layout.
 
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.5.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.5.1` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 

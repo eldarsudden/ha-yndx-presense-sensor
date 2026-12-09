@@ -11,12 +11,15 @@ from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
+from .matter import available_radar
+
 YANDEX = "yandex_station"
 CAP_ZONE = "devices.capabilities.presence_zone"
 CAP_PLAN = "devices.capabilities.planar_view"
 POLYGON = "presence.zone_shapes.types.polygon"
 CACHE_KEY = "yndx_presence_alice_maps"
 ENDPOINT = re.compile(r"(.+)_([1-6])$")
+ZONE_PATHS = {endpoint: f"{endpoint}/{0x132FFC08}/{0x132F0003}" for endpoint in range(2, 7)}
 
 
 def capability(device, kind):
@@ -77,7 +80,7 @@ def points_on_map(shape, plan):
     return points
 
 
-def map_data(root, children):
+def map_data(root, children, empty_endpoints=frozenset()):
     """Expose names and coordinates, with only known endpoint bindings."""
     plan = capability(root, CAP_PLAN)
     boundary = []
@@ -103,10 +106,14 @@ def map_data(root, children):
         if not records and not configured:
             continue
         for item in records or [{}]:
+            points = points_on_map(item.get("shape"), plan)
+            if endpoint in empty_endpoints and not points:
+                # Alice may keep the slot's name and color after the radar clears its zone.
+                continue
             zones.append({
                 "endpoint": endpoint,
                 "name": item.get("name") or child.get("name"),
-                "points": points_on_map(item.get("shape"), plan),
+                "points": points,
                 "enabled": item.get("enabled", True),
                 "type": item.get("type"),
             })
@@ -144,6 +151,21 @@ async def detailed_device(quasar, record):
     return {**record, **nested, "capabilities": list(by_type.values())}
 
 
+async def empty_matter_zone_endpoints(hass, serial):
+    """Find slots that the radar explicitly reports as unconfigured."""
+    radar = available_radar(hass, serial)
+    if radar is None:
+        return set()
+    client, node = radar
+    try:
+        values = await asyncio.wait_for(client.read_attribute(node.node_id, list(ZONE_PATHS.values())), 4)
+    except Exception:
+        return set()
+    if not isinstance(values, dict):
+        return set()
+    return {endpoint for endpoint, path in ZONE_PATHS.items() if values.get(path) == []}
+
+
 async def read_map(hass, device_id, serial):
     """Use the loaded Yandex Station integration for the matching physical radar."""
     cache = hass.data.setdefault(CACHE_KEY, {})
@@ -157,11 +179,12 @@ async def read_map(hass, device_id, serial):
         root, children = radar_records(quasar.devices or [], serial)
         if root is None:
             continue
-        root, *results = await asyncio.gather(
+        empty_endpoints, root, *results = await asyncio.gather(
+            empty_matter_zone_endpoints(hass, serial),
             detailed_device(quasar, root),
             *(detailed_device(quasar, child) for child in children.values()),
         )
-        result = map_data(root, dict(zip(children, results, strict=True)))
+        result = map_data(root, dict(zip(children, results, strict=True)), empty_endpoints)
         cache[device_id] = (now, result)
         return result
     return None
