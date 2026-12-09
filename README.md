@@ -2,7 +2,7 @@
 
 A presence map for the Yandex radar sensor, inspired by [ha-aqara-fp400](https://github.com/RAR/ha-aqara-fp400). The dashboard card highlights occupied zones using the sensor's existing Matter entities. The integration also adds an action that reads vendor-specific attributes through the existing Matter controller.
 
-Set the sensor's detection zones in the Home with Alice app. You can show those zones on a dashboard map by painting them in the card editor. Live position tracking and writing detection zones from Home Assistant require further verification of Yandex's Matter attributes and commands.
+Set the sensor's detection zones in the Home with Alice app. With the optional [Yandex Station integration](https://github.com/AlexxIT/YandexStation) loaded and signed in to the same home, the card reads the matching radar's configured zone names and available polygons. Matter supplies the occupancy states. Live position tracking and writing detection zones from Home Assistant require further verification.
 
 ## Requirements
 
@@ -32,7 +32,9 @@ The integration registers the card resource automatically. Reload the dashboard 
 
 If there is one YNDX-00525 on Matter, the card selects it automatically. If there are several, select a device for each card. The card finds the selected device's room occupancy, zone occupancy, and illuminance entities, including renamed entities.
 
-Edit the card, select a zone, and click or drag on the grid to paint it. To paint with a keyboard, focus the grid, move with the arrow keys, and press Space. You can name or hide each zone, erase individual cells, clear the selected zone, or undo the last drawing change. Select **Save** in the Home Assistant card editor to keep the layout. Regions on the dashboard follow the occupancy state of their corresponding Matter zones.
+The card matches the Matter radar to the Yandex device by serial number, so each card uses the selected radar's zones. The map uses the reported field of view, grid spacing, sensor position, and range. The layer buttons show detection, exclusion, or monitoring geometry when Yandex provides it. A zone appears in the list if Yandex reports its name but omits its shape. When Yandex provides the polygon, it takes precedence over any local layout for that zone.
+
+To supply a display-only layout for a missing polygon, edit the card, select a zone, and click or drag on the grid. To paint with a keyboard, focus the grid, move with the arrow keys, and press Space. You can hide a zone, erase cells, clear the selected zone, or undo the last drawing change. Select **Save** in the Home Assistant card editor to keep the layout.
 
 <details>
 <summary>YAML-managed dashboards or resources</summary>

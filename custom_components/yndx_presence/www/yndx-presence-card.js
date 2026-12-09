@@ -10,12 +10,16 @@ const LABELS = {
   en: {
     room: "Whole room", on: "Occupied", off: "Clear",
     unavailable: "Unavailable", zone: "Zone", map: "Room map",
+    zones: "Zones", monitoring: "Monitoring", alice: "Alice", local: "Local layout",
+    exclusion: "Exclusion zones",
     selectDevice: "Select a YNDX-00525 device in the card editor.",
     loading: "Loading Matter sensors…", noSensors: "No room occupancy sensor found for this device.",
   },
   ru: {
     room: "Вся комната", on: "Есть люди", off: "Свободно",
     unavailable: "Нет данных", zone: "Зона", map: "Карта комнаты",
+    zones: "Зоны", monitoring: "Поле обзора", alice: "Алиса", local: "Локальная карта",
+    exclusion: "Зоны исключения",
     selectDevice: "Выберите YNDX-00525 в редакторе карточки.",
     loading: "Загружаем сенсоры Matter…", noSensors: "У этого устройства не найден сенсор присутствия в комнате.",
   },
@@ -117,11 +121,70 @@ function stateOf(hass, entity) {
   return state === "on" || state === "off" ? state : "unavailable";
 }
 
+function polygonArea(points, color, state, className = "imported-shape") {
+  const shape = create("span", className);
+  shape.style.clipPath = `polygon(${points.map(([x, y]) => `${x}% ${y}%`).join(", ")})`;
+  if (color) shape.style.setProperty("--zone-color", color);
+  if (state) shape.dataset.state = state;
+  return shape;
+}
+
+function polygonOutline(points, className = "monitoring-outline") {
+  const outline = create("span", className);
+  for (const [index, [x, y]] of points.entries()) {
+    const [nextX, nextY] = points[(index + 1) % points.length];
+    const dx = nextX - x;
+    const dy = (nextY - y) * 10 / 9;
+    const edge = create("span", "monitoring-edge");
+    Object.assign(edge.style, {
+      left: `${x}%`,
+      top: `${y}%`,
+      width: `${Math.hypot(dx, dy)}%`,
+      transform: `rotate(${Math.atan2(dy, dx)}rad)`,
+    });
+    outline.append(edge);
+  }
+  return outline;
+}
+
+function isExclusion(zone) {
+  return ["presence.zones.types.noise", "presence.zones.types.exclusion"].includes(zone.type);
+}
+
+function addScale(frame, map, scale) {
+  if (!scale?.depth_m) return;
+  const ruler = create("div", "depth-ruler");
+  ruler.setAttribute("aria-hidden", "true");
+  const step = Math.max(1, Math.ceil(scale.depth_m / 9));
+  for (let distance = step; distance <= scale.depth_m; distance += step) {
+    const tick = create("span", "", `${distance} m`);
+    tick.style.top = `${100 * distance / scale.depth_m}%`;
+    ruler.append(tick);
+  }
+  frame.append(ruler);
+  if (scale.cell_x > 0 && scale.cell_y > 0) {
+    map.style.setProperty("--radar-grid-size", `${scale.cell_x}% ${scale.cell_y}%`);
+  }
+}
+
 const STYLES = `
   ha-card { display: block; padding: 18px; }
   header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   h2 { font-size: 1.15rem; line-height: 1.4; margin: 0; }
   .summary { color: var(--secondary-text-color); font-size: .9rem; }
+  .source { color: var(--secondary-text-color); border-radius: 999px; padding: 5px 10px;
+    background: var(--secondary-background-color); font-size: .78rem; }
+  .layer-bar { display: flex; gap: 6px; margin: 14px 0 10px; padding: 4px; border-radius: 10px;
+    background: var(--secondary-background-color); }
+  .layer-bar button { border: 0; border-radius: 7px; padding: 7px 12px; cursor: pointer; font: inherit;
+    color: var(--secondary-text-color); background: transparent; }
+  .layer-bar button[aria-pressed="true"] { color: var(--primary-text-color); background: var(--card-background-color); }
+  .map-frame { display: flex; margin-top: 12px; }
+  .map-frame .map { flex: 1; min-width: 0; margin-top: 0; aspect-ratio: 9 / 10; }
+  .map-frame .map.has-coverage { background: none; }
+  .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
+    color: var(--secondary-text-color); font-size: .78rem; }
+  .depth-ruler span { position: absolute; right: 7px; transform: translateY(-55%); white-space: nowrap; }
   .map {
     position: relative; aspect-ratio: 4 / 3; margin-top: 16px; overflow: hidden;
     background-color: var(--secondary-background-color, #eee);
@@ -133,6 +196,24 @@ const STYLES = `
   .map-cell { position: absolute; pointer-events: none; background: var(--zone-color); opacity: .38; }
   .map-cell[data-state="on"], .map-cell[data-state="selected"] { opacity: .85; }
   .map-cell[data-state="unavailable"] { opacity: .16; }
+  .imported-shape { position: absolute; inset: 0; pointer-events: none; background: var(--zone-color); opacity: .38; }
+  .imported-shape[data-state="on"] { opacity: .85; }
+  .imported-shape[data-state="unavailable"] { opacity: .2; }
+  .map-boundary {
+    position: absolute; inset: 0; pointer-events: none;
+    background-color: var(--secondary-background-color, #eee);
+    background-image:
+      linear-gradient(to right, var(--divider-color) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--divider-color) 1px, transparent 1px);
+    background-size: var(--radar-grid-size, ${CELL_SIZE}% ${CELL_SIZE}%);
+  }
+  .monitoring-outline, .exclusion-outline { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  .monitoring-edge { position: absolute; height: 0; transform-origin: left center;
+    border-top: 2px dashed var(--warning-color, #eab537); }
+  .exclusion-outline .monitoring-edge { border-top: 2px solid var(--error-color, #d65b69); }
+  .radar-marker { position: absolute; z-index: 2; width: 13px; height: 13px; pointer-events: none;
+    transform: translate(-50%, -10%); border-radius: 50%; background: var(--secondary-text-color);
+    box-shadow: 0 0 0 4px var(--card-background-color); }
   .area {
     position: absolute; box-sizing: border-box; padding: 4px; overflow: hidden;
     display: grid; place-items: center; border: 2px solid var(--secondary-text-color);
@@ -154,6 +235,8 @@ const STYLES = `
     color: var(--primary-text-color); font: inherit; text-align: start; cursor: pointer;
   }
   .zone-state { flex-shrink: 0; color: var(--secondary-text-color); }
+  .zone-label { display: inline-flex; gap: 8px; align-items: baseline; }
+  .zone-dot { display: inline-block; flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; }
   [data-state="on"] > .zone-state { color: var(--success-color, #22804a); font-weight: 600; }
   button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 `;
@@ -192,13 +275,32 @@ class YndxPresenceCard extends HTMLElement {
     this.config = { ...config, zones: config.device ? layout : normalized };
     this.renderKey = undefined;
     this.refreshDeviceBinding();
+    this.refreshAliceMap();
     this.render();
   }
 
   set hass(hass) {
     this.home = hass;
     this.refreshDeviceBinding();
+    this.refreshAliceMap();
     this.render();
+  }
+
+  refreshAliceMap() {
+    const device = this.config?.device;
+    if (!device || !this.home?.callWS) return;
+    const now = Date.now();
+    if (this.aliceDevice === device && now - this.aliceLastRead < 60_000) return;
+    if (this.aliceDevice !== device) this.aliceMap = undefined;
+    this.aliceDevice = device;
+    this.aliceLastRead = now;
+    const request = this.home.callWS({ type: "yndx_presence/alice_map", device_id: device });
+    this.aliceRequest = request;
+    request.then((map) => {
+      if (this.aliceRequest !== request) return;
+      this.aliceMap = map;
+      this.render();
+    }).catch(() => undefined);
   }
 
   refreshDeviceBinding() {
@@ -246,9 +348,13 @@ class YndxPresenceCard extends HTMLElement {
     const binding = config.device && this.bindingDevice === config.device ? this.binding : undefined;
     const room = config.device ? binding?.entity : config.entity;
     const illuminance = config.device ? binding?.illuminance : config.illuminance;
+    const alice = config.device && this.aliceDevice === config.device ? this.aliceMap : undefined;
+    const importedByEndpoint = new Map((alice?.zones ?? []).filter(({ endpoint }) => endpoint)
+      .map((zone) => [zone.endpoint, zone]));
     const zones = config.device
       ? config.zones.map((zone) => ({ ...zone, entity: binding?.zones[zone.index] }))
-        .filter((zone) => zone.entity && !zone.hidden)
+        .filter((zone) => zone.entity && !zone.hidden &&
+          (!alice || zone.name || zone.rect || zone.cells?.length || importedByEndpoint.has(zone.index + 2)))
       : config.zones;
     const light = home.states[illuminance];
     const lightText = light && !["unknown", "unavailable"].includes(light.state)
@@ -257,29 +363,67 @@ class YndxPresenceCard extends HTMLElement {
       : config.device ? binding ? labels.noSensors : labels.loading : labels.selectDevice;
     const title = config.title || home.devices?.[config.device]?.name_by_user ||
       home.devices?.[config.device]?.name || "YNDX-00525";
-    const key = JSON.stringify([locale, title, message, lightText, ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
+    const showZones = this.layer !== "monitoring" || !alice?.boundary?.length;
+    const showExclusions = this.layer === "exclusions";
+    const key = JSON.stringify([locale, title, message, lightText, showZones, showExclusions, alice, ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
     if (key === this.renderKey) return;
     this.renderKey = key;
 
     const header = create("header");
-    header.append(
+    const heading = create("div");
+    heading.append(
       create("h2", "", title),
       create("div", "summary", [message, lightText].filter(Boolean).join(" · ")),
     );
-    const map = create("div", "map");
+    header.append(heading);
+    if (config.device) header.append(create("span", "source", alice ? labels.alice : labels.local));
+    const frame = create("div", "map-frame");
+    const map = create("div", alice?.boundary?.length ? "map has-coverage" : "map");
     map.setAttribute("role", "group");
     map.setAttribute("aria-label", labels.map);
     const list = create("ul");
+    addScale(frame, map, alice?.scale);
+    frame.append(map);
+    if (alice?.scale?.radar) {
+      const radar = create("span", "radar-marker");
+      const [x, y] = alice.scale.radar;
+      radar.style.left = `${x}%`;
+      radar.style.top = `${y}%`;
+      map.append(radar);
+    }
+    if (alice?.boundary?.length) {
+      map.append(polygonArea(alice.boundary, undefined, undefined, "map-boundary"));
+      if (!showZones) map.append(polygonOutline(alice.boundary));
+    }
+    for (const zone of alice?.zones ?? []) {
+      if (isExclusion(zone) && showZones && zone.points?.length && zone.enabled) {
+        map.append(polygonArea(zone.points, "var(--error-color, #d65b69)"), polygonOutline(zone.points, "exclusion-outline"));
+      } else if (showZones && !showExclusions && !zone.endpoint && zone.points?.length && zone.enabled) {
+        const area = polygonArea(zone.points, ZONE_COLORS[0]);
+        if (zone.name) area.title = zone.name;
+        map.append(area);
+      }
+    }
 
     for (const zone of zones) {
-      const state = stateOf(home, zone.entity);
-      const name = zone.name || `${labels.zone} ${zone.index + 1}`;
+      const imported = importedByEndpoint.get(zone.index + 2);
+      const state = imported?.enabled === false ? "unavailable" : stateOf(home, zone.entity);
+      const name = imported?.name || zone.name || `${labels.zone} ${zone.index + 1}`;
       const row = create("li");
       const status = this.zoneButton("zone", zone.entity, state, name, labels[state]);
-      status.append(create("span", "", name), create("span", "zone-state", labels[state]));
+      const label = create("span", "zone-label");
+      const dot = create("span", "zone-dot");
+      dot.style.backgroundColor = ZONE_COLORS[zone.index];
+      label.append(dot, create("span", "", name));
+      status.append(label, create("span", "zone-state", labels[state]));
       row.append(status);
       list.append(row);
 
+      if (!showZones || showExclusions || (imported && isExclusion(imported))) continue;
+      if (imported?.points?.length) {
+        map.append(polygonArea(imported.points, ZONE_COLORS[zone.index], state));
+        continue;
+      }
       for (const cell of new Set(zone.cells)) map.append(createMapCell(cell, zone.index, state));
       if (zone.rect) {
         const area = this.zoneButton("area", zone.entity, state, name, labels[state]);
@@ -292,11 +436,32 @@ class YndxPresenceCard extends HTMLElement {
 
     const focused = this.shadowRoot.activeElement?.dataset;
     this.card.replaceChildren(header);
-    if (config.device || map.children.length) this.card.append(map);
+    if (alice?.boundary?.length) {
+      const layers = create("div", "layer-bar");
+      const button = (layer, text, active) => {
+        const node = create("button", "", text);
+        node.type = "button";
+        node.dataset.layer = layer;
+        node.setAttribute("aria-pressed", String(active));
+        node.addEventListener("click", () => {
+          this.layer = layer;
+          this.render();
+        });
+        return node;
+      };
+      layers.append(button("zones", labels.zones, showZones && !showExclusions));
+      if (alice.zones.some((zone) => isExclusion(zone) && zone.points?.length)) {
+        layers.append(button("exclusions", labels.exclusion, showExclusions));
+      }
+      layers.append(button("monitoring", labels.monitoring, !showZones));
+      this.card.append(layers);
+    }
+    if (config.device || map.children.length) this.card.append(frame);
     if (list.children.length) this.card.append(list);
-    if (focused?.entity) {
+    if (focused?.entity || focused?.layer) {
       Array.from(this.card.querySelectorAll("button")).find(
-        (button) => button.dataset.entity === focused.entity && button.dataset.view === focused.view,
+        (button) => focused.layer ? button.dataset.layer === focused.layer
+          : button.dataset.entity === focused.entity && button.dataset.view === focused.view,
       )?.focus({ preventScroll: true });
     }
   }

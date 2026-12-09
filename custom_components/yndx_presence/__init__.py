@@ -5,6 +5,7 @@ from pathlib import Path
 
 import voluptuous as vol
 
+from homeassistant.components import websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace import LOVELACE_DATA, MODE_STORAGE
 from homeassistant.components.matter.helpers import get_matter
@@ -14,6 +15,7 @@ from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.loader import async_get_integration
 
+from .alice import websocket_alice_map
 from .protocol import is_yndx_00525, radar_snapshot
 
 DOMAIN = "yndx_presence"
@@ -25,6 +27,11 @@ SNAPSHOT_SCHEMA = vol.Schema(
         vol.Optional("read_device", default=False): bool,
     }
 )
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the read-only dashboard map command."""
+    websocket_api.async_register_command(hass, websocket_alice_map)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

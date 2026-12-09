@@ -1,7 +1,7 @@
 {
   "domain": "yndx_presence",
   "name": "Yandex YNDX-00525 (Matter)",
-  "after_dependencies": ["frontend", "http", "lovelace"],
+  "after_dependencies": ["frontend", "http", "lovelace", "yandex_station"],
   "codeowners": ["@eldarsudden"],
   "config_flow": true,
   "dependencies": ["matter"],
