@@ -32,6 +32,46 @@ def matter_polygon(shape, project):
     return [project(*point) for point in points] if all(points) else []
 
 
+def matter_cell_spans(shape, columns, rows):
+    """Decode a Matter zone bitmap into vertical spans on the radar grid."""
+    if not isinstance(shape, dict) or shape.get("0") != 2:
+        return []
+    bitmap = shape.get("3")
+    header = struct_ints(bitmap, 4)
+    if header is None:
+        return []
+    column_bits, column_bytes, x, y = header
+    data = bitmap.get("4")
+    if (
+        not 0 < column_bytes <= 128 or not 0 < column_bits <= 8 * column_bytes
+        or not 0 <= x < columns or not 0 <= y < rows
+        or not isinstance(data, list) or not 0 < len(data) <= 4096
+        or len(data) % column_bytes
+        or any(type(byte) is not int or not 0 <= byte <= 255 for byte in data)
+    ):
+        return []
+
+    spans = []
+    for column in range(len(data) // column_bytes):
+        begin = column * column_bytes
+        mask = int.from_bytes(bytes(data[begin : begin + column_bytes]), "little")
+        if mask == 0:
+            continue
+        # Bitmap columns start at the right edge of the radar grid.
+        map_x = columns - x - column - 1
+        if map_x < 0 or mask.bit_length() > min(column_bits, rows - y):
+            return []
+        start = None
+        for row in range(mask.bit_length() + 1):
+            if mask & (1 << row):
+                if start is None:
+                    start = row
+            elif start is not None:
+                spans.append([map_x, y + start, map_x + 1, y + row])
+                start = None
+    return spans
+
+
 def decode_matter_map(attributes):
     """Decode the planar view and zone records reported by a YNDX-00525."""
     bounds = struct_ints(attributes.get(RADAR_BOUNDS), 4)
@@ -48,8 +88,11 @@ def decode_matter_map(attributes):
     scale = {"depth_m": depth / 1000}
     if (origin := struct_ints(attributes.get(RADAR_ORIGIN), 2)) is not None:
         scale["radar"] = project(*origin)
-    if (grid := struct_ints(attributes.get(RADAR_GRID), 2)) is not None and min(grid) > 0:
+    grid = struct_ints(attributes.get(RADAR_GRID), 2)
+    if grid is not None and min(grid) > 0:
         scale.update(cell_x=100 * grid[0] / width, cell_y=100 * grid[1] / depth)
+    else:
+        grid = None
 
     boundary = []
     zones = []
@@ -63,14 +106,26 @@ def decode_matter_map(attributes):
         for record in records:
             if not isinstance(record, dict):
                 continue
-            points = matter_polygon(record.get("4"), project)
+            shape = record.get("4")
+            points = matter_polygon(shape, project)
             enabled = record.get("2") is not False
             if endpoint == 1 and record.get("0") == 0 and record.get("1") is False:
                 boundary = points
             elif endpoint == 1 and points:
                 zones.append({"points": points, "enabled": enabled})
             elif endpoint != 1:
-                zones.append({"endpoint": endpoint, "points": points, "enabled": enabled})
+                zone = {"endpoint": endpoint, "points": points, "enabled": enabled}
+                if grid is not None:
+                    step_x, step_y = grid
+                    if spans := matter_cell_spans(shape, width // step_x, depth // step_y):
+                        zone["rects"] = [
+                            [
+                                *project(x_min + x0 * step_x, y_min + y0 * step_y),
+                                *project(x_min + x1 * step_x, y_min + y1 * step_y),
+                            ]
+                            for x0, y0, x1, y1 in spans
+                        ]
+                zones.append(zone)
     bound_points = [zone["points"] for zone in zones if "endpoint" in zone]
     return {
         "boundary": boundary,

@@ -11,7 +11,7 @@ radar_snapshot:
           mode: box
     read_device:
       name: Read directly from device
-      description: Also read vendor radar attributes on the main endpoint through the active Matter fabric.
+      description: Also read vendor attributes on the main endpoint and configured zone lists on every zone endpoint.
       default: false
       selector:
         boolean:

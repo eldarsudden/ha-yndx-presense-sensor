@@ -588,6 +588,13 @@ class YndxPresenceCard extends HTMLElement {
         map.append(polygonArea(imported.points, ZONE_COLORS[zone.index], state));
         continue;
       }
+      if (imported?.rects?.length) {
+        for (const [left, top, right, bottom] of imported.rects) {
+          const points = [[left, top], [right, top], [right, bottom], [left, bottom]];
+          map.append(polygonArea(points, ZONE_COLORS[zone.index], state));
+        }
+        continue;
+      }
       for (const cell of new Set(zone.cells)) map.append(createMapCell(cell, zone.index, state));
       if (zone.rect) {
         const area = this.zoneButton("area", zone.entity, state, name, labels[state]);

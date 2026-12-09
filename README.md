@@ -34,16 +34,16 @@ If there is one YNDX-00525 on Matter, the card selects it automatically. If ther
 
 Select **Device** in the card header to open that radar's device page in Home Assistant.
 
-Each card reads the selected radar's field of view, grid, origin, range, and available zone polygons. In the default Matter mode, zones use numbered labels or names you enter in the card editor. The map refreshes automatically so zone changes made in Home with Alice can appear in Home Assistant. Matter Server must support reading the sensor's vendor-specific structures to display the local map.
+Each card reads the selected radar's field of view, grid, origin, range, and available zone geometry. The default Matter mode displays both polygon boundaries and painted detection zones reported as cell maps. Zones use numbered labels or names you enter in the card editor. The map refreshes automatically so zone changes made in Home with Alice can appear in Home Assistant. Matter Server must support reading the sensor's vendor-specific structures to display the local map.
 
-The optional Alice mode matches the radar by serial number and uses the signed-in Yandex Station session to display named and typed zones, including exclusion zones when available. It falls back to Matter if the Alice map is unavailable. A polygon reported by the selected source takes precedence over the display-only layout for that zone.
+The optional Alice mode matches the radar by serial number and uses the signed-in Yandex Station session to display named and typed zones, including exclusion zones when available. It falls back to Matter if the Alice map is unavailable. Geometry reported by the selected source takes precedence over the display-only layout for that zone.
 
 To supply a display-only layout for a missing polygon, edit the card, select a zone, and click or drag on the grid. To paint with a keyboard, focus the grid, move with the arrow keys, and press Space. You can hide a zone, erase cells, clear the selected zone, or undo the last drawing change. Select **Save** in the Home Assistant card editor to keep the layout. To change where the radar detects presence, edit the device's zones in Home with Alice.
 
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.6.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.6.1` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 
@@ -81,6 +81,6 @@ data:
   read_device: true
 ```
 
-The response includes the node's availability and radar attributes from the Matter server cache. Set `read_device: true` to include direct reads of vendor-specific attributes on the main endpoint. If you have multiple YNDX-00525 sensors, specify a numeric `node_id` from the action's message. To compare readings, take one snapshot with the room empty and another with someone in a detection zone.
+The response includes the node's availability and radar attributes from the Matter server cache. Set `read_device: true` to include direct reads of vendor-specific attributes on the main endpoint and zone lists on every zone endpoint. If you have multiple YNDX-00525 sensors, specify a numeric `node_id` from the action's message. To compare readings, take one snapshot with the room empty and another with someone in a detection zone.
 
 This project adapts parts of Andrew Rankin's [RAR/ha-aqara-fp400](https://github.com/RAR/ha-aqara-fp400) under the MIT license. See [LICENSE](LICENSE).

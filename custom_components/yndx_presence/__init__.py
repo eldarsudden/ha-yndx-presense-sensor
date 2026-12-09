@@ -17,7 +17,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.loader import async_get_integration
 
 from .alice import websocket_alice_map
-from .protocol import is_yndx_00525, radar_snapshot
+from .protocol import ZONE_PATHS, is_yndx_00525, radar_snapshot
 from .tracking import stop_all_tracking, websocket_live_targets, websocket_set_tracking
 
 DOMAIN = "yndx_presence"
@@ -121,7 +121,7 @@ async def _register_dashboard_resource(hass: HomeAssistant) -> None:
 
 
 async def _read_radar_attributes(client, node_id: int, attributes: dict) -> dict:
-    """Try direct reads of vendor data attributes on the main endpoint."""
+    """Read vendor data on the main endpoint and every dedicated zone list."""
     concurrency = asyncio.Semaphore(4)
 
     async def read(path):
@@ -136,11 +136,12 @@ async def _read_radar_attributes(client, node_id: int, attributes: dict) -> dict
             return path, {"status": "ok", "value": values[path]}
         return path, {"status": "no_value"}
 
-    paths = [
+    paths = {
         path
         for path in attributes
         if path.startswith("1/") and int(path.rsplit("/", 1)[1]) >= 0x132F0000
-    ]
+    }
+    paths.update(ZONE_PATHS.values())
     return dict(await asyncio.gather(*(read(path) for path in sorted(paths))))
 
 
