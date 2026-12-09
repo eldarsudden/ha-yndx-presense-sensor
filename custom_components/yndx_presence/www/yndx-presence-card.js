@@ -1,17 +1,11 @@
 // Map concept adapted from RAR/ha-aqara-fp400 (MIT, see LICENSE).
 const TAG = "yndx-presence-card";
+const EDITOR_TAG = "yndx-presence-editor";
+const GRID_SIZE = 20;
+const CELL_SIZE = 100 / GRID_SIZE;
 const RECT_KEYS = ["x", "y", "width", "height"];
 const ZONE_KEYS = ["zone_1", "zone_2", "zone_3", "zone_4", "zone_5"];
-const FORM_LABELS = {
-  title: "Card title",
-  device: "YNDX-00525 device",
-  name: "Zone name",
-  hidden: "Hide this zone",
-  x: "Left (%)",
-  y: "Top (%)",
-  width: "Width (%)",
-  height: "Height (%)",
-};
+const ZONE_COLORS = ["#528bff", "#30b981", "#f0ac39", "#ac79eb", "#ec7188"];
 const LABELS = {
   en: {
     room: "Whole room", on: "Occupied", off: "Clear",
@@ -51,31 +45,47 @@ function normalizeRect(rect, index) {
 }
 
 function zoneLayout(zone, index) {
-  const { name, hidden, ...position } = zone ?? {};
+  const { name, hidden, cells, ...position } = zone ?? {};
+  if (cells !== undefined && (!Array.isArray(cells) || cells.some(
+    (cell) => !Number.isInteger(cell) || cell < 0 || cell >= GRID_SIZE ** 2,
+  ))) throw new Error(`Invalid map cells for zone ${index + 1}`);
   const rect = RECT_KEYS.every((coordinate) => Number.isFinite(position[coordinate]))
     ? Object.fromEntries(RECT_KEYS.map((coordinate) => [coordinate, position[coordinate]]))
     : undefined;
-  return { index, name, hidden, rect: normalizeRect(rect, index) };
+  return { index, name, hidden, cells, rect: cells === undefined ? normalizeRect(rect, index) : undefined };
 }
 
-function zoneForm(name, index) {
-  return {
-    type: "expandable",
-    name,
-    title: `Zone ${index + 1}`,
-    schema: [
-      { name: "name", selector: { text: {} } },
-      { name: "hidden", selector: { boolean: {} } },
-      {
-        type: "grid",
-        name: "",
-        schema: RECT_KEYS.map((coordinate) => ({
-          name: coordinate,
-          selector: { number: { min: coordinate === "x" || coordinate === "y" ? 0 : 1, max: 100, mode: "box" } },
-        })),
-      },
-    ],
-  };
+function positionFor(cell) {
+  return { x: cell % GRID_SIZE * CELL_SIZE, y: Math.floor(cell / GRID_SIZE) * CELL_SIZE };
+}
+
+function layoutCells(zone) {
+  if (zone.cells) return new Set(zone.cells);
+  const cells = new Set();
+  if (!zone.rect) return cells;
+  const { x, y, width, height } = zone.rect;
+  for (let cell = 0; cell < GRID_SIZE ** 2; cell++) {
+    const position = positionFor(cell);
+    if (position.x < x + width && position.x + CELL_SIZE > x &&
+        position.y < y + height && position.y + CELL_SIZE > y) cells.add(cell);
+  }
+  return cells;
+}
+
+function createMapCell(cell, index, state) {
+  const square = create("span", "map-cell");
+  const { x, y } = positionFor(cell);
+  Object.assign(square.style, { left: `${x}%`, top: `${y}%`, width: `${CELL_SIZE}%`, height: `${CELL_SIZE}%` });
+  square.style.setProperty("--zone-color", ZONE_COLORS[index]);
+  square.dataset.state = state;
+  return square;
+}
+
+function matterDevices(hass) {
+  return Object.values(hass?.devices ?? {}).filter(
+    (device) => device.model === "YNDX-00525" && !device.disabled_by &&
+      device.identifiers?.some(([domain]) => domain === "matter"),
+  );
 }
 
 function bindMatterEntities(entries, device) {
@@ -118,8 +128,11 @@ const STYLES = `
     background-image:
       linear-gradient(to right, var(--divider-color) 1px, transparent 1px),
       linear-gradient(to bottom, var(--divider-color) 1px, transparent 1px);
-    background-size: 10% 10%; border: 1px solid var(--divider-color); border-radius: 12px;
+    background-size: ${CELL_SIZE}% ${CELL_SIZE}%; border: 1px solid var(--divider-color); border-radius: 12px;
   }
+  .map-cell { position: absolute; pointer-events: none; background: var(--zone-color); opacity: .38; }
+  .map-cell[data-state="on"], .map-cell[data-state="selected"] { opacity: .85; }
+  .map-cell[data-state="unavailable"] { opacity: .16; }
   .area {
     position: absolute; box-sizing: border-box; padding: 4px; overflow: hidden;
     display: grid; place-items: center; border: 2px solid var(--secondary-text-color);
@@ -147,28 +160,12 @@ const STYLES = `
 
 class YndxPresenceCard extends HTMLElement {
   static getStubConfig(hass) {
-    const devices = Object.values(hass?.devices ?? {}).filter(
-      (device) => device.model === "YNDX-00525" && !device.disabled_by &&
-        device.identifiers?.some(([domain]) => domain === "matter"),
-    );
+    const devices = matterDevices(hass);
     return devices.length === 1 ? { device: devices[0].id } : {};
   }
 
-  static getConfigForm() {
-    return {
-      schema: [
-        { name: "title", selector: { text: {} } },
-        { name: "device", required: true, selector: { device: { filter: { integration: "matter", model: "YNDX-00525" } } } },
-        ...ZONE_KEYS.map(zoneForm),
-      ],
-      computeLabel: ({ name }) => FORM_LABELS[name],
-      computeHelper: ({ name }) => name === "x" ? "Fill all four coordinates to show the zone on the map." : undefined,
-      assertConfig: (config) => {
-        if (config.entity || config.zones != null) {
-          throw new Error("Edit the existing entity-based card in YAML, or add a new card using the device picker.");
-        }
-      },
-    };
+  static getConfigElement() {
+    return create(EDITOR_TAG);
   }
 
   constructor() {
@@ -234,7 +231,7 @@ class YndxPresenceCard extends HTMLElement {
   }
 
   getCardSize() {
-    return this.config?.zones.some(({ rect }) => rect) ? 8 : 3;
+    return this.config?.device || this.config?.zones.some(({ rect }) => rect) ? 8 : 3;
   }
 
   getGridOptions() {
@@ -283,6 +280,7 @@ class YndxPresenceCard extends HTMLElement {
       row.append(status);
       list.append(row);
 
+      for (const cell of new Set(zone.cells)) map.append(createMapCell(cell, zone.index, state));
       if (zone.rect) {
         const area = this.zoneButton("area", zone.entity, state, name, labels[state]);
         const { x, y, width, height } = zone.rect;
@@ -294,7 +292,7 @@ class YndxPresenceCard extends HTMLElement {
 
     const focused = this.shadowRoot.activeElement?.dataset;
     this.card.replaceChildren(header);
-    if (map.children.length) this.card.append(map);
+    if (config.device || map.children.length) this.card.append(map);
     if (list.children.length) this.card.append(list);
     if (focused?.entity) {
       Array.from(this.card.querySelectorAll("button")).find(
@@ -318,6 +316,284 @@ class YndxPresenceCard extends HTMLElement {
     return button;
   }
 }
+
+const EDITOR_STYLES = `
+  :host { display: block; color: var(--primary-text-color); }
+  [hidden] { display: none !important; }
+  .fields, .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+  label { display: grid; flex: 1 1 140px; gap: 4px; font-size: .9rem; }
+  label.checkbox { display: flex; flex: 0 0 auto; align-items: center; padding-bottom: 8px; }
+  select, input:not([type="checkbox"]), button {
+    font: inherit; color: inherit; background: var(--card-background-color);
+    border: 1px solid var(--divider-color); border-radius: 6px; padding: 7px;
+  }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .5; }
+  button[aria-pressed="true"] { border-color: var(--primary-color); }
+  .editor-map { margin: 10px 0; touch-action: none; cursor: crosshair; }
+  .editor-map:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .cursor { position: absolute; pointer-events: none; box-shadow: inset 0 0 0 2px var(--primary-text-color); }
+  .editor-map:not(:focus-visible) .cursor { display: none; }
+  .help { margin: 8px 0; color: var(--secondary-text-color); font-size: .85rem; }
+`;
+
+function labeledInput(text, input) {
+  const label = create("label");
+  label.append(create("span", "", text), input);
+  return label;
+}
+
+class YndxPresenceEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    const style = create("style", "", STYLES + EDITOR_STYLES);
+    this.selectedZone = 0;
+    this.cursor = 0;
+    this.device = create("select");
+    this.titleField = create("input");
+    this.zonePicker = create("select");
+    this.zoneName = create("input");
+    this.zoneHidden = create("input");
+    this.zoneHidden.type = "checkbox";
+    this.map = create("div", "map editor-map");
+    this.map.tabIndex = 0;
+    this.map.setAttribute("role", "group");
+    this.map.setAttribute("aria-label", "Zone drawing grid");
+    this.map.setAttribute("aria-describedby", "drawing-help");
+    this.eraseButton = this.button("Erase", () => {
+      this.erasing = !this.erasing;
+      this.eraseButton.setAttribute("aria-pressed", String(this.erasing));
+    });
+    this.eraseButton.setAttribute("aria-pressed", "false");
+    this.clearButton = this.button("Clear zone", () => {
+      const layout = this.cellSets();
+      layout[this.selectedZone].clear();
+      this.commitCells(layout, new Set([this.selectedZone]));
+    });
+    this.undoButton = this.button("Undo drawing", () => this.undoDrawing());
+    const fields = create("div", "fields");
+    fields.append(labeledInput("YNDX-00525 device", this.device), labeledInput("Card title", this.titleField));
+    const zoneFields = create("div", "fields");
+    const hidden = labeledInput("Hide zone", this.zoneHidden);
+    hidden.className = "checkbox";
+    zoneFields.append(labeledInput("Zone", this.zonePicker), labeledInput("Zone name", this.zoneName), hidden);
+    const toolbar = create("div", "toolbar");
+    toolbar.append(this.eraseButton, this.clearButton, this.undoButton);
+    this.drawing = create("section");
+    const help = create("p", "help", "Select a zone, then click or drag to paint. Use the arrow keys and Space to paint with a keyboard. Save the card to keep the layout.");
+    help.id = "drawing-help";
+    this.drawing.append(zoneFields, this.map, toolbar, help);
+    this.legacy = create("p", "help", "This card uses entity IDs. Edit its configuration in YAML or add a new card to use the device-based map editor.");
+    this.shadowRoot.append(style, fields, this.drawing, this.legacy);
+    this.device.addEventListener("change", () => {
+      this.previousLayout = undefined;
+      this.update({ ...this.config, device: this.device.value });
+    });
+    this.titleField.addEventListener("change", () => this.update({ ...this.config, title: this.titleField.value }));
+    this.zonePicker.addEventListener("change", () => {
+      this.selectedZone = Number(this.zonePicker.value);
+      this.refresh();
+    });
+    this.zoneName.addEventListener("change", () => this.updateZone({ name: this.zoneName.value }));
+    this.zoneHidden.addEventListener("change", () => this.updateZone({ hidden: this.zoneHidden.checked }));
+    this.map.addEventListener("pointerdown", (event) => this.startStroke(event));
+    this.map.addEventListener("pointermove", (event) => {
+      if (event.pointerId === this.pointer) this.paintTo(this.cellAt(event));
+    });
+    this.map.addEventListener("pointerup", (event) => {
+      if (event.pointerId !== this.pointer) return;
+      this.paintTo(this.cellAt(event));
+      const { paintLayout, changedZones } = this;
+      this.pointer = undefined;
+      this.commitCells(paintLayout, changedZones);
+    });
+    const cancelStroke = (event) => {
+      if (event.pointerId !== this.pointer) return;
+      this.pointer = undefined;
+      this.draw();
+    };
+    this.map.addEventListener("pointercancel", cancelStroke);
+    this.map.addEventListener("lostpointercapture", cancelStroke);
+    this.map.addEventListener("keydown", (event) => this.onKey(event));
+  }
+
+  set hass(home) {
+    if (this.devices === home.devices) return;
+    this.devices = home.devices;
+    this.refreshDevices();
+  }
+
+  setConfig(config) {
+    this.config = config;
+    this.refreshDevices();
+    this.refresh();
+  }
+
+  refreshDevices() {
+    if (!this.config) return;
+    const devices = matterDevices({ devices: this.devices });
+    const options = [["", "Select a device"], ...devices.map((device) =>
+      [device.id, device.name_by_user || device.name || "YNDX-00525"],
+    )];
+    if (this.config.device && !options.some(([id]) => id === this.config.device)) {
+      options.push([this.config.device, "Configured device (unavailable)"]);
+    }
+    this.device.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
+    this.device.value = this.config.device || "";
+  }
+
+  button(text, action) {
+    const button = create("button", "", text);
+    button.type = "button";
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  refresh() {
+    const legacy = Boolean(this.config.entity || this.config.zones);
+    this.legacy.hidden = !legacy;
+    this.device.disabled = legacy;
+    this.drawing.hidden = legacy || !this.config.device;
+    this.titleField.value = this.config.title || "";
+    if (this.drawing.hidden) return;
+    const layout = this.cellSets();
+    this.zonePicker.replaceChildren(...ZONE_KEYS.map((key, index) => {
+      const name = this.config[key]?.name || `Zone ${index + 1}`;
+      return new Option(`${name} · ${layout[index].size} cells`, index);
+    }));
+    this.zonePicker.value = String(this.selectedZone);
+    const zone = this.config[ZONE_KEYS[this.selectedZone]];
+    this.zoneName.value = zone?.name || "";
+    this.zoneHidden.checked = Boolean(zone?.hidden);
+    this.clearButton.disabled = !layout[this.selectedZone].size;
+    this.undoButton.disabled = !this.previousLayout;
+    this.draw(layout);
+  }
+
+  draw(layout = this.cellSets()) {
+    const nodes = [];
+    for (const [index, cells] of layout.entries()) {
+      for (const cell of cells) nodes.push(createMapCell(cell, index, index === this.selectedZone ? "selected" : "off"));
+    }
+    const cursor = createMapCell(this.cursor, this.selectedZone, "");
+    cursor.className = "cursor";
+    this.map.replaceChildren(...nodes, cursor);
+  }
+
+  cellSets() {
+    return ZONE_KEYS.map((key, index) => layoutCells(zoneLayout(this.config[key], index)));
+  }
+
+  cellAt(event) {
+    const bounds = this.map.getBoundingClientRect();
+    const index = (fraction) => Math.min(GRID_SIZE - 1, Math.max(0, Math.floor(fraction * GRID_SIZE)));
+    return index((event.clientY - bounds.top) / bounds.height) * GRID_SIZE +
+      index((event.clientX - bounds.left) / bounds.width);
+  }
+
+  startStroke(event) {
+    if (event.button !== 0 || this.pointer !== undefined) return;
+    this.pointer = event.pointerId;
+    this.map.focus();
+    this.map.setPointerCapture(event.pointerId);
+    this.prepareStroke(this.cellAt(event));
+    this.paintTo(this.cursor);
+  }
+
+  prepareStroke(cell) {
+    this.cursor = cell;
+    this.paintLayout = this.cellSets();
+    this.changedZones = new Set();
+  }
+
+  paintTo(cell) {
+    const x = this.cursor % GRID_SIZE;
+    const y = Math.floor(this.cursor / GRID_SIZE);
+    const dx = cell % GRID_SIZE - x;
+    const dy = Math.floor(cell / GRID_SIZE) - y;
+    const steps = Math.max(Math.abs(dx), Math.abs(dy), 1);
+    for (let step = 0; step <= steps; step++) {
+      const column = Math.round(x + dx * step / steps);
+      const row = Math.round(y + dy * step / steps);
+      this.paintCell(row * GRID_SIZE + column);
+    }
+    this.cursor = cell;
+    this.draw(this.paintLayout);
+  }
+
+  paintCell(cell) {
+    for (const [index, cells] of this.paintLayout.entries()) {
+      if (!this.erasing && index === this.selectedZone) {
+        if (!cells.has(cell)) {
+          cells.add(cell);
+          this.changedZones.add(index);
+        }
+      } else if (cells.delete(cell)) this.changedZones.add(index);
+    }
+  }
+
+  onKey(event) {
+    const { x, y } = positionFor(this.cursor);
+    const move = { ArrowLeft: x > 0 ? -1 : 0, ArrowRight: x < 100 - CELL_SIZE ? 1 : 0,
+      ArrowUp: y > 0 ? -GRID_SIZE : 0, ArrowDown: y < 100 - CELL_SIZE ? GRID_SIZE : 0 };
+    if (Object.hasOwn(move, event.key)) {
+      event.preventDefault();
+      this.cursor += move[event.key];
+      this.draw();
+    } else if (event.key === " ") {
+      event.preventDefault();
+      this.prepareStroke(this.cursor);
+      this.paintCell(this.cursor);
+      this.commitCells(this.paintLayout, this.changedZones);
+    }
+  }
+
+  commitCells(layout, changed) {
+    if (!changed.size) return;
+    const config = { ...this.config };
+    this.previousLayout = new Map();
+    for (const index of changed) {
+      const key = ZONE_KEYS[index];
+      this.previousLayout.set(key, config[key] ?? {});
+      const zone = { ...config[key], cells: Array.from(layout[index]).sort((a, b) => a - b) };
+      for (const coordinate of RECT_KEYS) delete zone[coordinate];
+      config[key] = zone;
+    }
+    this.update(config);
+  }
+
+  undoDrawing() {
+    if (!this.previousLayout) return;
+    const config = { ...this.config };
+    for (const [key, previous] of this.previousLayout) {
+      const zone = { ...config[key] };
+      for (const field of [...RECT_KEYS, "cells"]) {
+        if (Object.hasOwn(previous, field)) zone[field] = previous[field];
+        else delete zone[field];
+      }
+      config[key] = zone;
+    }
+    this.previousLayout = undefined;
+    this.update(config);
+  }
+
+  updateZone(changes) {
+    const key = ZONE_KEYS[this.selectedZone];
+    this.update({ ...this.config, [key]: { ...this.config[key], ...changes } });
+  }
+
+  update(config) {
+    this.setConfig(config);
+    this.dispatchEvent(new CustomEvent("config-changed", {
+      detail: { config },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+}
+
+if (!customElements.get(EDITOR_TAG)) customElements.define(EDITOR_TAG, YndxPresenceEditor);
 
 if (!customElements.get(TAG)) {
   customElements.define(TAG, YndxPresenceCard);

@@ -2,7 +2,7 @@
 
 A presence map for the Yandex radar sensor, inspired by [ha-aqara-fp400](https://github.com/RAR/ha-aqara-fp400). The dashboard card highlights occupied zones using the sensor's existing Matter entities. The integration also adds an action that reads vendor-specific attributes through the existing Matter controller.
 
-Set the sensor's detection zones in the Home with Alice app. You can show those zones on a dashboard map by placing rectangles in the card editor. Live position tracking and writing detection zones from Home Assistant require further verification of Yandex's Matter attributes and commands.
+Set the sensor's detection zones in the Home with Alice app. You can show those zones on a dashboard map by painting them in the card editor. Live position tracking and writing detection zones from Home Assistant require further verification of Yandex's Matter attributes and commands.
 
 ## Requirements
 
@@ -32,12 +32,12 @@ The integration registers the card resource automatically. Reload the dashboard 
 
 If there is one YNDX-00525 on Matter, the card selects it automatically. If there are several, select a device for each card. The card finds the selected device's room occupancy, zone occupancy, and illuminance entities, including renamed entities.
 
-Open a zone in the editor to name it, hide it, or place it on the map. All four rectangle fields are percentages. Left and top are measured from the top-left corner. Leave them blank to show the zone in the list only.
+Edit the card, select a zone, and click or drag on the grid to paint it. To paint with a keyboard, focus the grid, move with the arrow keys, and press Space. You can name or hide each zone, erase individual cells, clear the selected zone, or undo the last drawing change. Select **Save** in the Home Assistant card editor to keep the layout. Regions on the dashboard follow the occupancy state of their corresponding Matter zones.
 
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.2.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, `x`, `y`, `width`, and `height` fields.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.3.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 
