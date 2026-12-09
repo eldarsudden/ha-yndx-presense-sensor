@@ -11,7 +11,7 @@ const LABELS = {
     room: "Whole room", on: "Occupied", off: "Clear",
     unavailable: "Unavailable", zone: "Zone", map: "Room map",
     zones: "Zones", monitoring: "Monitoring", alice: "Alice", local: "Local layout",
-    exclusion: "Exclusion zones",
+    exclusion: "Exclusion zones", targets: "Live targets",
     selectDevice: "Select a YNDX-00525 device in the card editor.",
     loading: "Loading Matter sensors…", noSensors: "No room occupancy sensor found for this device.",
   },
@@ -19,7 +19,7 @@ const LABELS = {
     room: "Вся комната", on: "Есть люди", off: "Свободно",
     unavailable: "Нет данных", zone: "Зона", map: "Карта комнаты",
     zones: "Зоны", monitoring: "Поле обзора", alice: "Алиса", local: "Локальная карта",
-    exclusion: "Зоны исключения",
+    exclusion: "Зоны исключения", targets: "Цели в реальном времени",
     selectDevice: "Выберите YNDX-00525 в редакторе карточки.",
     loading: "Загружаем сенсоры Matter…", noSensors: "У этого устройства не найден сенсор присутствия в комнате.",
   },
@@ -214,6 +214,10 @@ const STYLES = `
   .radar-marker { position: absolute; z-index: 2; width: 13px; height: 13px; pointer-events: none;
     transform: translate(-50%, -10%); border-radius: 50%; background: var(--secondary-text-color);
     box-shadow: 0 0 0 4px var(--card-background-color); }
+  .live-targets { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .live-target { position: absolute; width: 14px; height: 14px; border-radius: 50%;
+    transform: translate(-50%, -50%); background: var(--primary-color, #8159ff);
+    box-shadow: 0 0 0 4px var(--card-background-color); }
   .area {
     position: absolute; box-sizing: border-box; padding: 4px; overflow: hidden;
     display: grid; place-items: center; border: 2px solid var(--secondary-text-color);
@@ -260,6 +264,56 @@ class YndxPresenceCard extends HTMLElement {
     this.shadowRoot.append(style, this.card);
   }
 
+  connectedCallback() {
+    this.scheduleTracking();
+  }
+
+  disconnectedCallback() {
+    this.resetTracking();
+  }
+
+  resetTracking() {
+    clearTimeout(this.trackingTimer);
+    this.trackingTimer = undefined;
+    this.trackingRequest = undefined;
+    this.trackedTargets = [];
+    this.paintTracking();
+  }
+
+  scheduleTracking() {
+    const device = this.config?.device;
+    if (!device || !this.isConnected || !this.home?.callWS ||
+        this.trackingRequest || this.trackingTimer !== undefined) return;
+    this.trackingTimer = setTimeout(async () => {
+      this.trackingTimer = undefined;
+      if (document.hidden) {
+        this.trackedTargets = [];
+        this.paintTracking();
+        this.scheduleTracking();
+        return;
+      }
+      const request = this.home.callWS({ type: "yndx_presence/live_targets", device_id: device });
+      this.trackingRequest = request;
+      const sample = await request.catch(() => null);
+      if (this.trackingRequest !== request) return;
+      this.trackingRequest = undefined;
+      this.trackedTargets = sample?.active ? sample.targets : [];
+      this.paintTracking();
+      this.scheduleTracking();
+    }, 1000);
+  }
+
+  paintTracking() {
+    if (!this.trackingLayer) return;
+    const markers = (this.trackedTargets ?? []).map(({ x, y }) => {
+      const marker = create("span", "live-target");
+      marker.style.left = `${x}%`;
+      marker.style.top = `${y}%`;
+      return marker;
+    });
+    this.trackingLayer.replaceChildren(...markers);
+  }
+
   setConfig(config) {
     if (config.device && typeof config.device !== "string") throw new Error("Specify a Matter device ID");
     if (config.entity && !isBinarySensor(config.entity)) throw new Error("Specify a room binary_sensor in entity");
@@ -272,11 +326,13 @@ class YndxPresenceCard extends HTMLElement {
     const entities = [config.entity, ...normalized.map(({ entity }) => entity)];
     if (new Set(entities).size !== entities.length) throw new Error("Use a different entity for each zone");
     const layout = ZONE_KEYS.map((key, index) => zoneLayout(config[key], index));
+    if (config.device !== this.config?.device) this.resetTracking();
     this.config = { ...config, zones: config.device ? layout : normalized };
     this.renderKey = undefined;
     this.refreshDeviceBinding();
     this.refreshAliceMap();
     this.render();
+    this.scheduleTracking();
   }
 
   set hass(hass) {
@@ -284,6 +340,7 @@ class YndxPresenceCard extends HTMLElement {
     this.refreshDeviceBinding();
     this.refreshAliceMap();
     this.render();
+    this.scheduleTracking();
   }
 
   refreshAliceMap() {
@@ -434,6 +491,11 @@ class YndxPresenceCard extends HTMLElement {
       }
     }
 
+    this.trackingLayer = create("div", "live-targets");
+    this.trackingLayer.setAttribute("role", "group");
+    this.trackingLayer.setAttribute("aria-label", labels.targets);
+    map.append(this.trackingLayer);
+    this.paintTracking();
     const focused = this.shadowRoot.activeElement?.dataset;
     this.card.replaceChildren(header);
     if (alice?.boundary?.length) {
@@ -456,7 +518,7 @@ class YndxPresenceCard extends HTMLElement {
       layers.append(button("monitoring", labels.monitoring, !showZones));
       this.card.append(layers);
     }
-    if (config.device || map.children.length) this.card.append(frame);
+    if (config.device || map.children.length > 1) this.card.append(frame);
     if (list.children.length) this.card.append(list);
     if (focused?.entity || focused?.layer) {
       Array.from(this.card.querySelectorAll("button")).find(

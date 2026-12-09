@@ -175,16 +175,20 @@ async def read_map(hass, device_id, serial):
 async def websocket_alice_map(hass, connection, message):
     """Return map data only to users who can read the selected Matter radar."""
     device_id = message["device_id"]
+    serial = radar_serial_for_user(hass, connection.user, device_id)
+    result = await read_map(hass, device_id, serial) if serial else None
+    connection.send_result(message["id"], result)
+
+
+def radar_serial_for_user(hass, user, device_id):
+    """Find the radar only if the caller can read its primary Matter sensor."""
     device = dr.async_get(hass).async_get(device_id)
     if device is None or device.model != "YNDX-00525" or not device.serial_number:
-        connection.send_result(message["id"], None)
-        return
-    allowed = any(
+        return None
+    if any(
         entry.platform == "matter" and entry.unique_id.endswith("-1-OccupancySensor-1030-0")
-        and connection.user.permissions.check_entity(entry.entity_id, POLICY_READ)
+        and user.permissions.check_entity(entry.entity_id, POLICY_READ)
         for entry in er.async_entries_for_device(er.async_get(hass), device_id)
-    )
-    if not allowed:
-        connection.send_result(message["id"], None)
-        return
-    connection.send_result(message["id"], await read_map(hass, device_id, device.serial_number))
+    ):
+        return device.serial_number
+    return None

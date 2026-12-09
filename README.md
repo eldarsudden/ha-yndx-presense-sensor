@@ -2,7 +2,7 @@
 
 A presence map for the Yandex radar sensor, inspired by [ha-aqara-fp400](https://github.com/RAR/ha-aqara-fp400). The dashboard card highlights occupied zones using the sensor's existing Matter entities. The integration also adds an action that reads vendor-specific attributes through the existing Matter controller.
 
-Set the sensor's detection zones in the Home with Alice app. With the optional [Yandex Station integration](https://github.com/AlexxIT/YandexStation) loaded and signed in to the same home, the card reads the matching radar's configured zone names and available polygons. Matter supplies the occupancy states. Live position tracking and writing detection zones from Home Assistant require further verification.
+Set the sensor's detection zones in the Home with Alice app. With the optional [Yandex Station integration](https://github.com/AlexxIT/YandexStation) loaded and signed in to the same home, the card reads the matching radar's configured zone names and available polygons. Matter supplies the occupancy states and any active live target reports.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ To supply a display-only layout for a missing polygon, edit the card, select a z
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.3.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=0.4.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 
@@ -60,6 +60,10 @@ zones:
 </details>
 
 To identify which entity belongs to a detection zone, walk through your zones and check which entity changes in Home Assistant.
+
+## Live positions
+
+Live dots require Matter Server 1.6.1 or later and a device-based card. Open the radar map in Home with Alice to activate position reporting. The Home Assistant card reads the active stream and clears its dots when the radar stops reporting positions. Room and zone occupancy remain available through Matter when the position stream is inactive.
 
 ## Matter diagnostics
 
