@@ -12,7 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .matter import available_radar
-from .protocol import MAP_PATHS, ZONE_PATHS, decode_matter_map
+from .protocol import MAP_PATHS, ZONE_PATHS, decode_matter_map, merge_radar_maps
 
 YANDEX = "yandex_station"
 CAP_ZONE = "devices.capabilities.presence_zone"
@@ -189,15 +189,14 @@ async def read_alice_map(hass, serial, matter_geometry):
 
 
 async def read_map(hass, device_id, serial, use_alice=True):
-    """Return local geometry unless the card requests the Alice map."""
+    """Combine local geometry with the optional Alice map for the same radar."""
     cache = hass.data.setdefault(CACHE_KEY, {})
     key = (device_id, use_alice)
     if (cached := cache.get(key)) and monotonic() - cached[0] < 60:
         return cached[1]
     geometry = await read_matter_geometry(hass, serial)
-    result = await read_alice_map(hass, serial, geometry) if use_alice else None
-    if result is None:
-        result = decode_matter_map(geometry)
+    alice = await read_alice_map(hass, serial, geometry) if use_alice else None
+    result = merge_radar_maps(decode_matter_map(geometry), alice)
     cache[key] = (monotonic(), result)
     return result
 

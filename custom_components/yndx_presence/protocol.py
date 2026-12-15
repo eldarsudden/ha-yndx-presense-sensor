@@ -72,6 +72,30 @@ def matter_cell_spans(shape, columns, rows):
     return spans
 
 
+def merge_radar_maps(matter, alice):
+    """Keep Alice metadata and use Matter geometry where Alice omits it."""
+    if matter is None or alice is None:
+        return matter if alice is None else alice
+
+    zones_by_endpoint = {zone["endpoint"]: zone for zone in matter["zones"] if "endpoint" in zone}
+    alice_endpoints = {zone["endpoint"] for zone in alice["zones"] if "endpoint" in zone}
+    zones = []
+    for zone in alice["zones"]:
+        local = zones_by_endpoint.get(zone.get("endpoint"))
+        if local and not zone.get("points"):
+            zone = {**zone, "points": local["points"]}
+            if local.get("rects"):
+                zone["rects"] = local["rects"]
+        zones.append(zone)
+
+    zones.extend(zone for endpoint, zone in zones_by_endpoint.items() if endpoint not in alice_endpoints)
+    return {
+        "boundary": alice["boundary"] or matter["boundary"],
+        "scale": {**matter["scale"], **alice["scale"]},
+        "zones": zones,
+    }
+
+
 def decode_matter_map(attributes):
     """Decode the planar view and zone records reported by a YNDX-00525."""
     bounds = struct_ints(attributes.get(RADAR_BOUNDS), 4)

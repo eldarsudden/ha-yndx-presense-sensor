@@ -53,3 +53,19 @@ class ZoneGeometryTest(unittest.TestCase):
 
     def test_single_cell_counts_from_right_edge(self):
         self.assertEqual(self.decode(bitmap_zone(10, 3, [1])), [[31.25, 18.75, 37.5, 25.0]])
+
+    def test_alice_names_with_matter_cells(self):
+        cells = self.decode(bitmap_zone(10, 3, [1]))
+        local_zone = {"endpoint": 2, "points": [], "rects": cells, "enabled": True}
+        other_zone = {**local_zone, "endpoint": 4}
+        alice_zone = {"endpoint": 2, "name": "Test zone", "points": [], "enabled": False}
+        alice_polygon = {"endpoint": 3, "points": [[0, 0], [1, 0], [1, 1]]}
+        matter = {"boundary": [[0, 0]], "scale": {"depth_m": 8}, "zones": [local_zone, other_zone]}
+        alice = {"boundary": [], "scale": {}, "zones": [alice_zone, alice_polygon]}
+
+        result = PROTOCOL["merge_radar_maps"](matter, alice)
+
+        self.assertEqual(result["boundary"], matter["boundary"])
+        self.assertEqual(result["scale"], matter["scale"])
+        self.assertEqual(result["zones"], [{**alice_zone, "rects": cells}, alice_polygon, other_zone])
+        self.assertNotIn("rects", alice_zone)
