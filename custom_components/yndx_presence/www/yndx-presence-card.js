@@ -10,7 +10,7 @@ const LABELS = {
   en: {
     room: "Whole room", on: "Occupied", off: "Clear",
     unavailable: "Unavailable", zone: "Zone", map: "Room map",
-    targets: "Live targets",
+    targets: "Live targets", shortTargets: "Targets",
     device: "Device", start: "Start tracking", stop: "Stop tracking", live: "Tracking on",
     external: "Tracking started in another app", idle: "Tracking off",
     stopping: "Stopping…", changing: "Updating…", trackError: "Could not change tracking",
@@ -20,7 +20,7 @@ const LABELS = {
   ru: {
     room: "Вся комната", on: "Есть люди", off: "Свободно",
     unavailable: "Нет данных", zone: "Зона", map: "Карта комнаты",
-    targets: "Цели в реальном времени",
+    targets: "Цели в реальном времени", shortTargets: "Целей",
     device: "Устройство", start: "Включить трекинг", stop: "Остановить трекинг", live: "Трекинг включён",
     external: "Трекинг запущен в другом приложении", idle: "Трекинг выключен",
     stopping: "Останавливается…", changing: "Обновление…", trackError: "Не удалось изменить трекинг",
@@ -181,7 +181,7 @@ function addScale(frame, map, scale) {
 }
 
 const STYLES = `
-  ha-card { display: block; padding: 18px; }
+  ha-card { display: block; padding: 18px; container-type: inline-size; }
   header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   h2 { font-size: 1.15rem; line-height: 1.4; margin: 0; }
   .summary { color: var(--secondary-text-color); font-size: .9rem; }
@@ -220,12 +220,23 @@ const STYLES = `
   .radar-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
   .radar-status .tracking-status { flex: 1 1 115px; overflow-wrap: anywhere; margin-top: 0; }
   .radar-status .tracking-control { margin-inline-start: auto; }
-  .radar-status:has([aria-pressed="true"]) .tracking-status { flex-basis: 180px; }
+  .compact-status { display: none; }
   .card-header { gap: 0 6px; }
   .card-header h2 { overflow-wrap: anywhere; }
   .card-header .header-actions { margin-inline-start: auto; gap: 0 12px; justify-content: flex-end; }
   .card-header .summary { flex-basis: 100%; }
   .edit-zones { flex-shrink: 0; padding: 5px 0; background: none; border: 0; color: var(--primary-color); }
+  @container (max-width: 375px) {
+    .card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; }
+    .card-header .summary { grid-column: 1; }
+    .card-header .header-actions { grid-area: 1 / 2 / 3 / 3; flex-direction: column; align-items: flex-end; }
+    .card-header .device-link, .card-header .edit-zones { padding-block: 4px; }
+    .room-prefix, .radar-status .wide-status { display: none; }
+    .radar-status .compact-status { display: inline; }
+    .radar-status { margin-top: 10px; }
+    .radar-status .tracking-control { font-size: .84rem; padding-inline: 8px; }
+    .radar-status .tracking-status { font-size: .84rem; flex-basis: 95px; }
+  }
   .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
     color: var(--secondary-text-color); font-size: .78rem; }
   .depth-ruler span { position: absolute; right: 7px; transform: translateY(-55%); white-space: nowrap; }
@@ -738,6 +749,13 @@ class YndxPresenceCard extends MatterDeviceElement {
       : sample?.active ? `${labels.external} · ${labels.targets}: ${count}`
       : sample?.available ? labels.idle : labels.unavailable;
     this.trackingStatus.dataset.error = String(Boolean(this.trackingError));
+    if (managed && left > 0 && !this.trackingError) {
+      this.trackingStatus.replaceChildren(
+        create("span", "wide-status", status),
+        create("span", "compact-status", remaining + " · " + labels.shortTargets + ": " + count),
+      );
+      return;
+    }
     this.trackingStatus.textContent = this.trackingError ? `${labels.trackError}: ${this.trackingError}` : status;
   }
 
@@ -879,7 +897,10 @@ class YndxPresenceCard extends MatterDeviceElement {
       }
       header.append(actions);
     }
-    header.append(create("div", "summary", [message, lightText].filter(Boolean).join(" · ")));
+    const summary = create("div", "summary");
+    if (room) summary.append(create("span", "room-prefix", labels.room + " · "));
+    summary.append([room ? labels[stateOf(home, room)] : message, lightText].filter(Boolean).join(" · "));
+    header.append(summary);
     const frame = create("div", "map-frame");
     const map = create("div", "map");
     map.setAttribute("role", "group");
