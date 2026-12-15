@@ -97,14 +97,17 @@ function matterDevices(hass) {
 }
 
 function bindMatterEntities(entries, device) {
-  const binding = { zones: {} };
+  const binding = { zones: {}, names: {} };
   for (const entry of Object.values(entries ?? {})) {
     if (!entry || entry.device_id !== device || entry.platform !== "matter" || entry.disabled_by) continue;
     const occupancy = entry.unique_id?.match(/-([1-6])-OccupancySensor-1030-0$/);
     if (occupancy && isBinarySensor(entry.entity_id)) {
       const endpoint = Number(occupancy[1]);
       if (endpoint === 1) binding.entity = entry.entity_id;
-      else binding.zones[endpoint - 2] = entry.entity_id;
+      else {
+        binding.zones[endpoint - 2] = entry.entity_id;
+        binding.names[endpoint - 2] = entry.name;
+      }
     }
     if (entry.unique_id?.endsWith("-1-LightSensor-1024-0") && entry.entity_id.startsWith("sensor.")) {
       binding.illuminance = entry.entity_id;
@@ -155,6 +158,12 @@ function isExclusion(zone) {
   return ["presence.zones.types.noise", "presence.zones.types.exclusion"].includes(zone.type);
 }
 
+function addCoverage(grid, boundary) {
+  if (!boundary?.length) return;
+  grid.classList.add("has-coverage");
+  grid.append(polygonArea(boundary, undefined, undefined, "map-boundary"), polygonOutline(boundary));
+}
+
 function addScale(frame, map, scale) {
   if (!scale?.depth_m) return;
   const ruler = create("div", "depth-ruler");
@@ -179,7 +188,8 @@ const STYLES = `
   .source { color: var(--secondary-text-color); border-radius: 999px; padding: 5px 10px;
     background: var(--secondary-background-color); font-size: .78rem; }
   .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .device-link { color: var(--primary-color); padding: 6px 0; }
+  .device-link { color: var(--primary-color); padding: 6px 0; text-decoration: none; }
+  .device-link:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .tracking-control { font: inherit; color: var(--primary-text-color); padding: 6px 10px; cursor: pointer;
     background: var(--secondary-background-color); border: 1px solid var(--divider-color); border-radius: 7px; }
   .tracking-control[aria-pressed="true"] { border-color: var(--primary-color); }
@@ -187,7 +197,8 @@ const STYLES = `
   .tracking-status { margin-top: 5px; color: var(--secondary-text-color); font-size: .9rem; }
   .tracking-status[data-error="true"] { color: var(--error-color, #b83f4a); }
   .map-frame { display: flex; max-width: 430px; margin: 10px auto 0; }
-  .map-frame .map { flex: 1; min-width: 0; margin-top: 0; aspect-ratio: 1; }
+  .map-plot { position: relative; flex: 1; min-width: 0; }
+  .map-frame .map { margin-top: 0; aspect-ratio: 1; }
   .radar-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
   .radar-edit { container-type: inline-size; }
   @container (max-width: 365px) {
@@ -202,24 +213,20 @@ const STYLES = `
   .radar-grid { position: relative; display: grid; grid-template: repeat(16, 1fr) / repeat(16, 1fr);
     aspect-ratio: 1; touch-action: none; user-select: none; cursor: crosshair; isolation: isolate;
     border-radius: 10px; box-shadow: inset 0 0 0 1px var(--divider-color); }
-  .grid-field { position: absolute; inset: 0; background: var(--zone-color); z-index: -1; }
-  .tile { pointer-events: none; position: relative; box-shadow: inset 0 0 0 .5px var(--divider-color); }
+  .tile { pointer-events: none; position: relative; }
+  .tile.painted { box-shadow: inset 0 0 0 .5px var(--divider-color); }
   .radar-grid:focus-visible .cursor { outline: 2px solid var(--primary-text-color); outline-offset: -2px; }
   .radar-edit .tracking-status { min-height: 2.4em; }
-  .radar-status { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
+  .radar-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
   .radar-status .tracking-status { margin-top: 0; }
+  .radar-status .header-actions { margin-inline-start: auto; gap: 14px; }
   .edit-zones { flex-shrink: 0; padding: 5px 0; background: none; border: 0; color: var(--primary-color); }
-  .map-frame .map.has-coverage { background: none; }
   .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
     color: var(--secondary-text-color); font-size: .78rem; }
   .depth-ruler span { position: absolute; right: 7px; transform: translateY(-55%); white-space: nowrap; }
   .map {
     position: relative; aspect-ratio: 4 / 3; margin-top: 16px; overflow: hidden;
-    background-color: var(--secondary-background-color, #eee);
-    background-image:
-      linear-gradient(to right, var(--divider-color) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--divider-color) 1px, transparent 1px);
-    background-size: ${CELL_SIZE}% ${CELL_SIZE}%; border: 1px solid var(--divider-color); border-radius: 12px;
+    border: 1px solid var(--divider-color); border-radius: 12px;
   }
   .map-cell { position: absolute; pointer-events: none; background: var(--zone-color); opacity: .38; }
   .map-cell[data-state="on"], .map-cell[data-state="selected"] { opacity: .85; }
@@ -227,7 +234,8 @@ const STYLES = `
   .imported-shape { position: absolute; inset: 0; pointer-events: none; background: var(--zone-color); opacity: .38; }
   .imported-shape[data-state="on"] { opacity: .85; }
   .imported-shape[data-state="unavailable"] { opacity: .2; }
-  .map-boundary {
+  .radar-grid { --radar-grid-size: 6.25% 6.25%; }
+  .map::before, .radar-grid::before, .map-boundary {
     position: absolute; inset: 0; pointer-events: none;
     background-color: var(--secondary-background-color, #eee);
     background-image:
@@ -235,12 +243,14 @@ const STYLES = `
       linear-gradient(to bottom, var(--divider-color) 1px, transparent 1px);
     background-size: var(--radar-grid-size, ${CELL_SIZE}% ${CELL_SIZE}%);
   }
+  .map::before, .radar-grid::before { content: ""; border-radius: inherit; }
+  .has-coverage::before { background-color: transparent; opacity: .32; }
   .monitoring-outline, .exclusion-outline { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
   .monitoring-edge { position: absolute; height: 0; transform-origin: left center;
     border-top: 1px dashed var(--secondary-text-color); opacity: .8; }
   .exclusion-outline .monitoring-edge { border-top: 2px solid var(--error-color, #d65b69); }
   .radar-marker { position: absolute; z-index: 2; width: 13px; height: 13px; pointer-events: none;
-    transform: translate(-50%, -10%); border-radius: 50%; background: var(--secondary-text-color);
+    transform: translate(-50%, -50%); border-radius: 50%; background: var(--secondary-text-color);
     box-shadow: 0 0 0 4px var(--card-background-color); }
   .live-targets { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
   .live-target { position: absolute; width: 14px; height: 14px; border-radius: 50%;
@@ -267,7 +277,7 @@ const STYLES = `
     color: var(--primary-text-color); font: inherit; text-align: start; cursor: pointer;
   }
   .zone-state { flex-shrink: 0; color: var(--secondary-text-color); }
-  .zone-label { display: inline-flex; gap: 8px; align-items: baseline; }
+  .zone-label { display: inline-flex; min-width: 0; overflow-wrap: anywhere; gap: 8px; align-items: baseline; }
   .zone-dot { display: inline-block; flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; }
   [data-state="on"] > .zone-state { color: var(--success-color, #22804a); font-weight: 600; }
   button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
@@ -339,9 +349,19 @@ class RadarZoneEditor {
   }
 
   name(index) {
-    const name = this.owner.config.zones[index]?.name ||
-      this.owner.radarMap?.zones.find((z) => z.endpoint === index + 2)?.name;
-    return [this.labels.zone + " " + (index + 1), name].filter(Boolean).join(" · ");
+    const name = this.owner.zoneLabel(index, this.owner.config.zones[index]?.name);
+    return name ? name + " · №" + (index + 1) : this.labels.zone + " " + (index + 1);
+  }
+
+  refreshNames() {
+    if (!this.picker || !this.slot) return;
+    this.data.slots.forEach((s, i) => {
+      const state = s.empty ? this.t.empty : s.enabled ? this.t.enabled : this.t.disabled;
+      const text = this.name(i) + " · " + state;
+      if (this.picker.options[i].text !== text) this.picker.options[i].text = text;
+    });
+    const label = this.name(this.index) + ". " + this.t.draw;
+    if (this.grid.getAttribute("aria-label") !== label) this.grid.setAttribute("aria-label", label);
   }
 
   select(index) {
@@ -371,6 +391,9 @@ class RadarZoneEditor {
       const result = await this.owner.home.callWS(message);
       if (this.owner.zoneEditor !== this) return;
       this.data = result;
+      for (const slot of result.slots) {
+        if (slot.empty) this.owner.importedNames?.delete(slot.endpoint);
+      }
       this.owner.radarMap = result.map;
       this.blocked = false;
       this.select(this.index);
@@ -405,10 +428,7 @@ class RadarZoneEditor {
 
     this.picker = create("select");
     this.picker.setAttribute("aria-label", t.choose);
-    this.data.slots.forEach((s, i) => {
-      const state = s.empty ? t.empty : s.enabled ? t.enabled : t.disabled;
-      this.picker.add(new Option(this.name(i) + " · " + state, i));
-    });
+    this.data.slots.forEach((_, i) => this.picker.add(new Option("", i)));
     this.picker.value = String(this.index);
     this.picker.onchange = () => this.select(Number(this.picker.value));
     this.picker.style.borderInlineStart = "5px solid " + ZONE_COLORS[this.index];
@@ -419,17 +439,16 @@ class RadarZoneEditor {
     this.root.append(row);
     this.grid = create("div", "radar-grid");
     this.grid.setAttribute("role", "group");
-    this.grid.setAttribute("aria-label", this.name(this.index) + ". " + t.draw);
+    this.refreshNames();
     this.grid.tabIndex = slot.editable ? 0 : -1;
     this.grid.dir = "ltr";
     const { boundary, scale, zones } = this.data.map;
-    if (boundary.length) this.grid.append(polygonArea(boundary, "var(--secondary-background-color)", null, "grid-field"));
+    addCoverage(this.grid, boundary);
     for (const zone of zones) {
       if (zone.points?.length && zone.endpoint) this.grid.append(polygonArea(zone.points, ZONE_COLORS[zone.endpoint - 2]));
     }
     this.tiles = Array.from({length: 256}, () => create("span", "tile"));
     this.grid.append(...this.tiles);
-    if (boundary.length) this.grid.append(polygonOutline(boundary));
     if (scale.radar) {
       const marker = create("span", "radar-marker");
       marker.style.left = scale.radar[0] + "%";
@@ -478,6 +497,7 @@ class RadarZoneEditor {
     }
     this.tiles.forEach((tile, cell) => {
       const selected = this.cells.has(cell);
+      tile.classList.toggle("painted", selected || colors.has(cell));
       tile.style.backgroundColor = selected ? ZONE_COLORS[this.index] : colors.get(cell) || "";
       tile.style.opacity = !selected && colors.has(cell) ? ".32" : "1";
       tile.classList.toggle("cursor", cell === this.cursor);
@@ -547,7 +567,78 @@ class RadarZoneEditor {
   }
 }
 
-class YndxPresenceCard extends HTMLElement {
+// Both the dashboard and the card settings use the same endpoint-to-entity mapping.
+class MatterDeviceElement extends HTMLElement {
+  zoneLabel(index, configured, entity = this.binding?.zones[index]) {
+    const registry = this.home?.entities?.[entity];
+    const state = this.home?.states?.[entity];
+    const names = [configured, this.config.device && this.importedNames?.get(index + 2),
+      registry?.name, this.config.device && this.binding?.names?.[index], state?.attributes?.friendly_name];
+    return names.find((name) => typeof name === "string" && name.trim())?.trim();
+  }
+
+  refreshRadarMap() {
+    if (this.zoneEditor) return;
+    const device = this.config?.device;
+    if (!device || !this.home?.callWS) return;
+    const useAlice = this.config.use_alice_map === true;
+    const key = JSON.stringify([device, useAlice]);
+    const now = Date.now();
+    if (this.mapRequestKey === key && (this.mapRequest || now - this.mapLastRead < 60_000)) return;
+    if (this.mapRequestKey !== key) {
+      this.radarMap = undefined;
+      this.importedNames = undefined;
+    }
+    this.mapRequestKey = key;
+    const request = this.home.callWS({
+      type: "yndx_presence/alice_map", device_id: device, use_alice: useAlice,
+    });
+    this.mapRequest = request;
+    request.then((map) => {
+      if (this.mapRequest !== request) return;
+      // A local editor snapshot contains geometry only. Keep display names by endpoint.
+      this.importedNames = new Map((map?.zones ?? []).map((zone) => [zone.endpoint, zone.name]));
+      if (!this.zoneEditor) this.radarMap = map;
+      this.render();
+    }).catch(() => undefined).finally(() => {
+      if (this.mapRequest !== request) return;
+      this.mapRequest = undefined;
+      this.mapLastRead = Date.now();
+    });
+  }
+
+  refreshDeviceBinding() {
+    const device = this.config?.device;
+    const home = this.home;
+    if (!device || !home?.entities || (this.registry === home.entities && this.bindingDevice === device)) return;
+    const ids = Object.entries(home.entities).filter(([id, entry]) =>
+      entry.device_id === device && entry.platform === "matter" &&
+      (isBinarySensor(id) || id.startsWith("sensor.")),
+    ).map(([id]) => id).sort();
+    this.registry = home.entities;
+    const key = JSON.stringify([device, ids.map((id) => [id, home.entities[id].name,
+      home.states?.[id]?.attributes?.friendly_name])]);
+    if (key === this.bindingKey) return;
+    this.bindingKey = key;
+    this.bindingDevice = device;
+    this.binding = undefined;
+    const request = {};
+    this.bindingRequest = request;
+    if (!ids.length) {
+      this.binding = { zones: {} };
+      return;
+    }
+    home.callWS({ type: "config/entity_registry/get_entries", entity_ids: ids })
+      .then((entries) => bindMatterEntities(entries, device), () => ({ zones: {} }))
+      .then((binding) => {
+        if (this.bindingRequest !== request) return;
+        this.binding = binding;
+        this.render();
+      });
+  }
+}
+
+class YndxPresenceCard extends MatterDeviceElement {
   static getStubConfig(hass) {
     const devices = matterDevices(hass);
     return devices.length === 1 ? { device: devices[0].id } : {};
@@ -708,7 +799,6 @@ class YndxPresenceCard extends HTMLElement {
   }
 
   openZones(title, labels, t) {
-    this.mapRequest = undefined;
     this.zoneEditor = new RadarZoneEditor(this, title, labels, t);
     this.zoneEditor.request();
   }
@@ -722,62 +812,6 @@ class YndxPresenceCard extends HTMLElement {
     this.card.querySelector(".edit-zones")?.focus({ preventScroll: true });
   }
 
-  refreshRadarMap() {
-    if (this.zoneEditor) return;
-    const device = this.config?.device;
-    if (!device || !this.home?.callWS) return;
-    const useAlice = this.config.use_alice_map === true;
-    const key = JSON.stringify([device, useAlice]);
-    const now = Date.now();
-    if (this.mapRequestKey === key && (this.mapRequest || now - this.mapLastRead < 60_000)) return;
-    if (this.mapRequestKey !== key) {
-      this.radarMap = undefined;
-    }
-    this.mapRequestKey = key;
-    const request = this.home.callWS({
-      type: "yndx_presence/alice_map", device_id: device, use_alice: useAlice,
-    });
-    this.mapRequest = request;
-    request.then((map) => {
-      if (this.mapRequest !== request) return;
-      this.radarMap = map;
-      this.render();
-    }).catch(() => undefined).finally(() => {
-      if (this.mapRequest !== request) return;
-      this.mapRequest = undefined;
-      this.mapLastRead = Date.now();
-    });
-  }
-
-  refreshDeviceBinding() {
-    const device = this.config?.device;
-    const home = this.home;
-    if (!device || !home?.entities || (this.registry === home.entities && this.bindingDevice === device)) return;
-    const ids = Object.entries(home.entities).filter(([id, entry]) =>
-      entry.device_id === device && entry.platform === "matter" &&
-      (isBinarySensor(id) || id.startsWith("sensor.")),
-    ).map(([id]) => id).sort();
-    this.registry = home.entities;
-    const key = JSON.stringify([device, ids]);
-    if (key === this.bindingKey) return;
-    this.bindingKey = key;
-    this.bindingDevice = device;
-    this.binding = undefined;
-    const request = {};
-    this.bindingRequest = request;
-    if (!ids.length) {
-      this.binding = { zones: {} };
-      return;
-    }
-    home.callWS({ type: "config/entity_registry/get_entries", entity_ids: ids })
-      .then((entries) => bindMatterEntities(entries, device), () => ({ zones: {} }))
-      .then((binding) => {
-        if (this.bindingRequest !== request) return;
-        this.binding = binding;
-        this.render();
-      });
-  }
-
   getCardSize() {
     return this.config?.device || this.config?.zones.some(({ rect }) => rect) ? 8 : 3;
   }
@@ -787,7 +821,8 @@ class YndxPresenceCard extends HTMLElement {
   }
 
   render() {
-    if (!this.config || !this.home || this.zoneEditor) return;
+    if (!this.config || !this.home) return;
+    if (this.zoneEditor) return this.zoneEditor.refreshNames();
     const { config, home } = this;
     const locale = home.language?.split(/[-_]/)[0];
     const labels = LABELS[locale] ?? LABELS.en;
@@ -805,6 +840,8 @@ class YndxPresenceCard extends HTMLElement {
             (emptyEndpoints ? !emptyEndpoints.includes(zone.index + 2)
               : !geometry || importedByEndpoint.has(zone.index + 2))))
       : config.zones;
+    const names = zones.map((zone) => this.zoneLabel(zone.index, zone.name, zone.entity) ||
+      labels.zone + " " + (zone.index + 1));
     const light = home.states[illuminance];
     const lightText = light && !["unknown", "unavailable"].includes(light.state)
       ? home.formatEntityState(light) : "";
@@ -814,7 +851,7 @@ class YndxPresenceCard extends HTMLElement {
     const device = home.devices?.[devicePage];
     const area = home.areas?.[device?.area_id]?.name || home.areas?.[home.entities?.[room]?.area_id]?.name;
     const title = config.title?.trim() || area || device?.name_by_user || device?.name || "YNDX-00525";
-    const key = JSON.stringify([locale, title, message, lightText, devicePage, geometry,
+    const key = JSON.stringify([locale, title, message, lightText, devicePage, geometry, names,
       ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
     if (key === this.renderKey) return;
     this.renderKey = key;
@@ -828,8 +865,8 @@ class YndxPresenceCard extends HTMLElement {
     header.append(heading);
     this.trackingButton = undefined;
     this.trackingStatus = undefined;
+    const actions = create("div", "header-actions");
     if (devicePage) {
-      const actions = create("div", "header-actions");
       const link = create("a", "device-link", labels.device);
       link.href = `/config/devices/device/${encodeURIComponent(devicePage)}`;
       link.dataset.deviceLink = "true";
@@ -841,29 +878,27 @@ class YndxPresenceCard extends HTMLElement {
         this.trackingButton.dataset.trackingControl = "true";
         this.trackingButton.addEventListener("click", () => this.toggleTracking());
         this.trackingStatus = create("div", "tracking-status");
-        actions.append(this.trackingButton);
+        header.append(this.trackingButton);
         this.paintTrackingControls();
-      }
-      header.append(actions);
+      } else header.append(actions);
     }
     const frame = create("div", "map-frame");
-    const map = create("div", geometry?.boundary?.length ? "map has-coverage" : "map");
+    const map = create("div", "map");
     map.setAttribute("role", "group");
     map.setAttribute("aria-label", labels.map);
     const list = create("ul");
     addScale(frame, map, geometry?.scale);
-    frame.append(map);
+    const plot = create("div", "map-plot");
+    plot.append(map);
+    frame.append(plot);
     if (geometry?.scale?.radar) {
       const radar = create("span", "radar-marker");
       const [x, y] = geometry.scale.radar;
       radar.style.left = `${x}%`;
       radar.style.top = `${y}%`;
-      map.append(radar);
+      plot.append(radar);
     }
-    if (geometry?.boundary?.length) {
-      map.append(polygonArea(geometry.boundary, undefined, undefined, "map-boundary"));
-      map.append(polygonOutline(geometry.boundary));
-    }
+    addCoverage(map, geometry?.boundary);
     for (const zone of geometry?.zones ?? []) {
       if (isExclusion(zone) && zone.points?.length && zone.enabled) {
         map.append(polygonArea(zone.points, "var(--error-color, #d65b69)"), polygonOutline(zone.points, "exclusion-outline"));
@@ -874,10 +909,10 @@ class YndxPresenceCard extends HTMLElement {
       }
     }
 
-    for (const zone of zones) {
+    for (const [i, zone] of zones.entries()) {
       const imported = importedByEndpoint.get(zone.index + 2);
       const state = imported?.enabled === false ? "unavailable" : stateOf(home, zone.entity);
-      const name = imported?.name || zone.name || `${labels.zone} ${zone.index + 1}`;
+      const name = names[i];
       const row = create("li");
       const stateLabel = imported?.enabled === false ? (ZONE_TEXT[locale] ?? ZONE_TEXT.en).disabled : labels[state];
       const status = this.zoneButton("zone", zone.entity, state, name, stateLabel);
@@ -923,7 +958,8 @@ class YndxPresenceCard extends HTMLElement {
       const t = ZONE_TEXT[locale] ?? ZONE_TEXT.en;
       const edit = control(t.edit, () => this.openZones(title, labels, t), "edit-zones");
       const bar = create("div", "radar-status");
-      bar.append(this.trackingStatus, edit);
+      actions.append(edit);
+      bar.append(this.trackingStatus, actions);
       this.card.append(bar);
       if (focused?.editZones) edit.focus({ preventScroll: true });
       edit.dataset.editZones = "true";
@@ -960,6 +996,7 @@ const EDITOR_STYLES = `
   [hidden] { display: none !important; }
   .fields, .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
   label { display: grid; flex: 1 1 140px; gap: 4px; font-size: .9rem; }
+  select { min-width: 0; max-width: 100%; }
   label.checkbox { display: flex; flex: 0 0 auto; align-items: center; padding-bottom: 8px; }
   select, input:not([type="checkbox"]), button {
     font: inherit; color: inherit; background: var(--card-background-color);
@@ -981,7 +1018,7 @@ function labeledInput(text, input) {
   return label;
 }
 
-class YndxPresenceEditor extends HTMLElement {
+class YndxPresenceEditor extends MatterDeviceElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -1062,15 +1099,43 @@ class YndxPresenceEditor extends HTMLElement {
   }
 
   set hass(home) {
-    if (this.devices === home.devices) return;
-    this.devices = home.devices;
-    this.refreshDevices();
+    this.home = home;
+    if (this.devices !== home.devices) {
+      this.devices = home.devices;
+      this.refreshDevices();
+    }
+    this.refreshSources();
+    this.render();
   }
 
   setConfig(config) {
     this.config = config;
+    this.refreshSources();
     this.refreshDevices();
     this.refresh();
+  }
+
+  refreshSources() {
+    this.refreshDeviceBinding();
+    if (this.config?.use_alice_map && this.config.device) this.refreshRadarMap();
+    else {
+      this.mapRequest = undefined;
+      this.mapRequestKey = undefined;
+      this.importedNames = undefined;
+    }
+  }
+
+  render(layout) {
+    if (!this.config?.device || this.drawing.hidden) return;
+    layout ??= this.cellSets();
+    const labels = ZONE_KEYS.map((key, index) => {
+      const name = this.zoneLabel(index, this.config[key]?.name) || "Zone " + (index + 1);
+      return name + " · " + layout[index].size + " cells";
+    });
+    if (labels.some((name, i) => this.zonePicker.options[i]?.text !== name)) {
+      this.zonePicker.replaceChildren(...labels.map((name, i) => new Option(name, i)));
+    }
+    this.zonePicker.value = String(this.selectedZone);
   }
 
   refreshDevices() {
@@ -1103,11 +1168,7 @@ class YndxPresenceEditor extends HTMLElement {
     this.titleField.value = this.config.title || "";
     if (this.drawing.hidden) return;
     const layout = this.cellSets();
-    this.zonePicker.replaceChildren(...ZONE_KEYS.map((key, index) => {
-      const name = this.config[key]?.name || `Zone ${index + 1}`;
-      return new Option(`${name} · ${layout[index].size} cells`, index);
-    }));
-    this.zonePicker.value = String(this.selectedZone);
+    this.render(layout);
     const zone = this.config[ZONE_KEYS[this.selectedZone]];
     this.zoneName.value = zone?.name || "";
     this.zoneHidden.checked = Boolean(zone?.hidden);
