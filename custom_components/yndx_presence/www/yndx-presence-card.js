@@ -189,6 +189,11 @@ const STYLES = `
   .map-frame { display: flex; max-width: 430px; margin: 10px auto 0; }
   .map-frame .map { flex: 1; min-width: 0; margin-top: 0; aspect-ratio: 1; }
   .radar-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+  .radar-edit { container-type: inline-size; }
+  @container (max-width: 365px) {
+    .radar-tools:has(.summary) .summary { flex-basis: 100%; }
+    .radar-tools:has(.summary) button { flex: 1; padding-inline: 5px; }
+  }
   .radar-tools .summary { margin-inline-end: auto; }
   .radar-tools select { color: var(--primary-text-color); font: inherit; background: var(--card-background-color);
     border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; min-width: 0; flex: 1 1 150px; }
@@ -273,7 +278,8 @@ const ZONE_TEXT = {
     edit: "Изменить зоны", close: "Готово", reload: "Обновить", empty: "Свободный слот",
     enabled: "Включена", disabled: "Отключена", enable: "Включить", disable: "Отключить",
     create: "Создать зону", update: "Сохранить на датчике", delete: "Удалить", clear: "Очистить",
-    undo: "Отменить ход", discard: "Сбросить", cancel: "Отмена", pending: "Проверяем датчик…",
+    undo: "Отменить", undoHint: "Отменить последнее изменение",
+    discard: "Сбросить", discardHint: "Вернуть сохранённую форму зоны", cancel: "Отмена", pending: "Проверяем датчик…",
     saved: "Подтверждено датчиком", confirm: "Удалить с датчика?", cells: "Клеток",
     choose: "Зона датчика", draw: "Проведите по пустым клеткам, чтобы рисовать, или по закрашенным, чтобы стирать.",
     readonly: "Этот тип зоны доступен только для просмотра.", dirty: "Есть несохранённые изменения",
@@ -289,7 +295,8 @@ const ZONE_TEXT = {
     edit: "Edit zones", close: "Done", reload: "Refresh", empty: "Empty slot",
     enabled: "Enabled", disabled: "Disabled", enable: "Enable", disable: "Disable",
     create: "Create zone", update: "Save to radar", delete: "Delete", clear: "Clear",
-    undo: "Undo", discard: "Reset", cancel: "Cancel", pending: "Checking radar…",
+    undo: "Undo", undoHint: "Undo the last change",
+    discard: "Reset", discardHint: "Restore the saved zone shape", cancel: "Cancel", pending: "Checking radar…",
     saved: "Verified on radar", confirm: "Delete from radar?", cells: "Cells",
     choose: "Radar zone", draw: "Drag from an empty cell to draw or from a painted cell to erase.",
     readonly: "This zone type is read-only.", dirty: "Unsaved changes",
@@ -435,6 +442,8 @@ class RadarZoneEditor {
     this.undo = control(t.undo, () => { this.cells = this.history.pop(); this.changed(); });
     this.clear = control(t.clear, () => { this.remember(); this.cells.clear(); this.changed(); });
     this.reset = control(t.discard, () => this.select(this.index));
+    this.undo.title = t.undoHint;
+    this.reset.title = t.discardHint;
     toolbar.append(this.count, this.undo, this.clear, this.reset);
     const bottom = create("div", "radar-tools");
     this.save = control(slot.empty ? t.create : t.update, () => this.request(slot.empty ? "create" : "update"), "primary");

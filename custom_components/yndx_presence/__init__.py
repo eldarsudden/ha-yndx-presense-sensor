@@ -108,7 +108,7 @@ async def _register_dashboard_resource(hass: HomeAssistant) -> None:
     if hass.http is None or lovelace is None or lovelace.resource_mode != MODE_STORAGE:
         return
     integration = await async_get_integration(hass, DOMAIN)
-    url = f"{CARD_URL}?v={integration.version}"
+    url = f"{CARD_URL}?v={integration.version}&rev=2"
     resources = lovelace.resources
     await resources.async_get_info()
     for item in resources.async_items():
