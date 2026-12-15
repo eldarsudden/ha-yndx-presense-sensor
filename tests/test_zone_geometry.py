@@ -69,3 +69,17 @@ class ZoneGeometryTest(unittest.TestCase):
         self.assertEqual(result["scale"], matter["scale"])
         self.assertEqual(result["zones"], [{**alice_zone, "rects": cells}, alice_polygon, other_zone])
         self.assertNotIn("rects", alice_zone)
+
+    def test_tracking_uses_the_same_horizontal_axis_as_zone_cells(self):
+        bounds = {"0": 0, "1": 8000, "2": 0, "3": 8000}
+        values = {
+            PROTOCOL["TRACKING_INTERVAL"]: 1000,
+            PROTOCOL["TRACKED_TARGETS"]: [{"0": 7, "1": 5250, "2": 1750}],
+        }
+
+        sample = PROTOCOL["decode_tracking"](values, bounds)
+        self.assertEqual(sample, {"active": True, "targets": [{"id": 7, "x": 34.38, "y": 21.88}]})
+        [[left, top, right, bottom]] = self.decode(bitmap_zone(10, 3, [1]))
+        target = sample["targets"][0]
+        self.assertTrue(left < target["x"] < right)
+        self.assertTrue(top < target["y"] < bottom)

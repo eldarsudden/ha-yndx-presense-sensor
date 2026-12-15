@@ -184,7 +184,8 @@ def decode_tracking(values, bounds):
         if x_min <= x <= x_max and y_min <= y <= y_max:
             positions[target_id] = {
                 "id": target_id,
-                "x": round(100 * (x - x_min) / (x_max - x_min), 2),
+                # The radar reports horizontal positions from the right edge of the map.
+                "x": round(100 * (x_max - x) / (x_max - x_min), 2),
                 "y": round(100 * (y - y_min) / (y_max - y_min), 2),
             }
     return {"active": True, "targets": list(positions.values())}

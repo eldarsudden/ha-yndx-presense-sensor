@@ -218,8 +218,13 @@ const STYLES = `
   .radar-grid:focus-visible .cursor { outline: 2px solid var(--primary-text-color); outline-offset: -2px; }
   .radar-edit .tracking-status { min-height: 2.4em; }
   .radar-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
-  .radar-status .tracking-status { margin-top: 0; }
-  .radar-status .header-actions { margin-inline-start: auto; gap: 14px; }
+  .radar-status .tracking-status { flex: 1 1 115px; overflow-wrap: anywhere; margin-top: 0; }
+  .radar-status .tracking-control { margin-inline-start: auto; }
+  .radar-status:has([aria-pressed="true"]) .tracking-status { flex-basis: 180px; }
+  .card-header { gap: 0 6px; }
+  .card-header h2 { overflow-wrap: anywhere; }
+  .card-header .header-actions { margin-inline-start: auto; gap: 0 12px; justify-content: flex-end; }
+  .card-header .summary { flex-basis: 100%; }
   .edit-zones { flex-shrink: 0; padding: 5px 0; background: none; border: 0; color: var(--primary-color); }
   .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
     color: var(--secondary-text-color); font-size: .78rem; }
@@ -856,32 +861,25 @@ class YndxPresenceCard extends MatterDeviceElement {
     if (key === this.renderKey) return;
     this.renderKey = key;
 
-    const header = create("header");
-    const heading = create("div");
-    heading.append(
-      create("h2", "", title),
-      create("div", "summary", [message, lightText].filter(Boolean).join(" · ")),
-    );
-    header.append(heading);
+    const header = create("header", "card-header");
+    header.append(create("h2", "", title));
     this.trackingButton = undefined;
     this.trackingStatus = undefined;
-    const actions = create("div", "header-actions");
     if (devicePage) {
+      const actions = create("div", "header-actions");
       const link = create("a", "device-link", labels.device);
       link.href = `/config/devices/device/${encodeURIComponent(devicePage)}`;
       link.dataset.deviceLink = "true";
       actions.append(link);
       if (config.device) {
-        this.trackingLabels = labels;
-        this.trackingButton = create("button", "tracking-control");
-        this.trackingButton.type = "button";
-        this.trackingButton.dataset.trackingControl = "true";
-        this.trackingButton.addEventListener("click", () => this.toggleTracking());
-        this.trackingStatus = create("div", "tracking-status");
-        header.append(this.trackingButton);
-        this.paintTrackingControls();
-      } else header.append(actions);
+        const t = ZONE_TEXT[locale] ?? ZONE_TEXT.en;
+        const edit = control(t.edit, () => this.openZones(title, labels, t), "edit-zones");
+        edit.dataset.editZones = "true";
+        actions.append(edit);
+      }
+      header.append(actions);
     }
+    header.append(create("div", "summary", [message, lightText].filter(Boolean).join(" · ")));
     const frame = create("div", "map-frame");
     const map = create("div", "map");
     map.setAttribute("role", "group");
@@ -955,18 +953,19 @@ class YndxPresenceCard extends MatterDeviceElement {
     this.card.replaceChildren(header);
 
     if (config.device) {
-      const t = ZONE_TEXT[locale] ?? ZONE_TEXT.en;
-      const edit = control(t.edit, () => this.openZones(title, labels, t), "edit-zones");
+      this.trackingLabels = labels;
+      this.trackingStatus = create("div", "tracking-status");
+      this.trackingButton = control(labels.start, () => this.toggleTracking());
+      this.trackingButton.dataset.trackingControl = "true";
+      this.paintTrackingControls();
       const bar = create("div", "radar-status");
-      actions.append(edit);
-      bar.append(this.trackingStatus, actions);
+      bar.append(this.trackingStatus, this.trackingButton);
       this.card.append(bar);
-      if (focused?.editZones) edit.focus({ preventScroll: true });
-      edit.dataset.editZones = "true";
     }
     if (config.device || map.children.length > 1) this.card.append(frame);
     if (list.children.length) this.card.append(list);
     if (focused?.trackingControl) this.trackingButton?.focus({ preventScroll: true });
+    else if (focused?.editZones) header.querySelector(".edit-zones")?.focus({ preventScroll: true });
     else if (focused?.deviceLink) this.card.querySelector(".device-link")?.focus({ preventScroll: true });
     else if (focused?.entity) {
       Array.from(this.card.querySelectorAll("button")).find(
