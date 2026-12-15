@@ -41,3 +41,42 @@ if (!Matter.clusters(clusterId)) {
     ],
   }));
 }
+
+// Bindings verified on YNDX-00525 build 83. Loading this file sends no requests.
+// Keep the original probe names for compatibility with installed preloads.
+const { CommandModel, FieldModel } = model;
+const zonesClusterId = 0x132ffc08;
+const request = (id, name, response) => new CommandModel({
+  id, name, direction: "request", access: "M", conformance: "O",
+  ...(response ? { response } : {}),
+  // Each supplied argument is one matter.js TlvStream.
+  children: Array.from({ length: 5 }, (_, id) => new FieldModel({
+    id, name: `Argument${id}`, type: "any", conformance: "O",
+  })),
+});
+
+if (!Matter.clusters(zonesClusterId)) {
+  const zones = new ClusterModel({
+    id: zonesClusterId,
+    name: "YandexRadarZoneCommandTest",
+    children: [
+      request(0x132f0002, "ProbeCreateZoneNested", "ProbeCreateZoneResponse"),
+      new CommandModel({
+        id: 0x132f0003, name: "ProbeCreateZoneResponse", direction: "response",
+        conformance: "O",
+        children: [new FieldModel({
+          id: 0, name: "ZoneId", type: "uint16", conformance: "O",
+        })],
+      }),
+      // Assume status-only replies until a specific response is confirmed.
+      request(0x132f0004, "ProbeZoneCommand04"),
+      request(0x132f0005, "ProbeZoneCommand05"),
+      request(0x132f0006, "ProbeZoneCommand06"),
+      request(0x132f0007, "ProbeZoneCommand07"),
+    ],
+  });
+  Matter.children.push(zones);
+  console.info("[YNDX] zone model loaded: 02,04,05,06,07");
+} else {
+  console.warn("[YNDX] zone model skipped: 0x132ffc08 already registered");
+}

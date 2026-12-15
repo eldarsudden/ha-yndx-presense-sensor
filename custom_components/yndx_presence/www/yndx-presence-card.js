@@ -10,8 +10,7 @@ const LABELS = {
   en: {
     room: "Whole room", on: "Occupied", off: "Clear",
     unavailable: "Unavailable", zone: "Zone", map: "Room map",
-    zones: "Zones", monitoring: "Monitoring",
-    exclusion: "Exclusion zones", targets: "Live targets",
+    targets: "Live targets",
     device: "Device", start: "Start tracking", stop: "Stop tracking", live: "Tracking on",
     external: "Tracking started in another app", idle: "Tracking off",
     stopping: "Stopping…", changing: "Updating…", trackError: "Could not change tracking",
@@ -21,8 +20,7 @@ const LABELS = {
   ru: {
     room: "Вся комната", on: "Есть люди", off: "Свободно",
     unavailable: "Нет данных", zone: "Зона", map: "Карта комнаты",
-    zones: "Зоны", monitoring: "Поле обзора",
-    exclusion: "Зоны исключения", targets: "Цели в реальном времени",
+    targets: "Цели в реальном времени",
     device: "Устройство", start: "Включить трекинг", stop: "Остановить трекинг", live: "Трекинг включён",
     external: "Трекинг запущен в другом приложении", idle: "Трекинг выключен",
     stopping: "Останавливается…", changing: "Обновление…", trackError: "Не удалось изменить трекинг",
@@ -140,7 +138,7 @@ function polygonOutline(points, className = "monitoring-outline") {
   for (const [index, [x, y]] of points.entries()) {
     const [nextX, nextY] = points[(index + 1) % points.length];
     const dx = nextX - x;
-    const dy = (nextY - y) * 10 / 9;
+    const dy = nextY - y;
     const edge = create("span", "monitoring-edge");
     Object.assign(edge.style, {
       left: `${x}%`,
@@ -186,15 +184,26 @@ const STYLES = `
     background: var(--secondary-background-color); border: 1px solid var(--divider-color); border-radius: 7px; }
   .tracking-control[aria-pressed="true"] { border-color: var(--primary-color); }
   .tracking-control:disabled { opacity: .6; cursor: default; }
-  .tracking-status { margin-top: 10px; color: var(--secondary-text-color); font-size: .9rem; }
+  .tracking-status { margin-top: 5px; color: var(--secondary-text-color); font-size: .9rem; }
   .tracking-status[data-error="true"] { color: var(--error-color, #b83f4a); }
-  .layer-bar { display: flex; gap: 6px; margin: 14px 0 10px; padding: 4px; border-radius: 10px;
-    background: var(--secondary-background-color); }
-  .layer-bar button { border: 0; border-radius: 7px; padding: 7px 12px; cursor: pointer; font: inherit;
-    color: var(--secondary-text-color); background: transparent; }
-  .layer-bar button[aria-pressed="true"] { color: var(--primary-text-color); background: var(--card-background-color); }
-  .map-frame { display: flex; margin-top: 12px; }
-  .map-frame .map { flex: 1; min-width: 0; margin-top: 0; aspect-ratio: 9 / 10; }
+  .map-frame { display: flex; max-width: 430px; margin: 10px auto 0; }
+  .map-frame .map { flex: 1; min-width: 0; margin-top: 0; aspect-ratio: 1; }
+  .radar-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+  .radar-tools .summary { margin-inline-end: auto; }
+  .radar-tools select { color: var(--primary-text-color); font: inherit; background: var(--card-background-color);
+    border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; min-width: 0; flex: 1 1 150px; }
+  .radar-tools .primary { flex: 1; background: var(--primary-color); color: var(--text-primary-color,white); }
+  .radar-tools .danger { color: var(--error-color,#ce3344); }
+  .radar-grid { position: relative; display: grid; grid-template: repeat(16, 1fr) / repeat(16, 1fr);
+    aspect-ratio: 1; touch-action: none; user-select: none; cursor: crosshair; isolation: isolate;
+    border-radius: 10px; box-shadow: inset 0 0 0 1px var(--divider-color); }
+  .grid-field { position: absolute; inset: 0; background: var(--zone-color); z-index: -1; }
+  .tile { pointer-events: none; position: relative; box-shadow: inset 0 0 0 .5px var(--divider-color); }
+  .radar-grid:focus-visible .cursor { outline: 2px solid var(--primary-text-color); outline-offset: -2px; }
+  .radar-edit .tracking-status { min-height: 2.4em; }
+  .radar-status { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
+  .radar-status .tracking-status { margin-top: 0; }
+  .edit-zones { flex-shrink: 0; padding: 5px 0; background: none; border: 0; color: var(--primary-color); }
   .map-frame .map.has-coverage { background: none; }
   .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
     color: var(--secondary-text-color); font-size: .78rem; }
@@ -223,7 +232,7 @@ const STYLES = `
   }
   .monitoring-outline, .exclusion-outline { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
   .monitoring-edge { position: absolute; height: 0; transform-origin: left center;
-    border-top: 2px dashed var(--warning-color, #eab537); }
+    border-top: 1px dashed var(--secondary-text-color); opacity: .8; }
   .exclusion-outline .monitoring-edge { border-top: 2px solid var(--error-color, #d65b69); }
   .radar-marker { position: absolute; z-index: 2; width: 13px; height: 13px; pointer-events: none;
     transform: translate(-50%, -10%); border-radius: 50%; background: var(--secondary-text-color);
@@ -258,6 +267,276 @@ const STYLES = `
   [data-state="on"] > .zone-state { color: var(--success-color, #22804a); font-weight: 600; }
   button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 `;
+
+const ZONE_TEXT = {
+  ru: {
+    edit: "Изменить зоны", close: "Готово", reload: "Обновить", empty: "Свободный слот",
+    enabled: "Включена", disabled: "Отключена", enable: "Включить", disable: "Отключить",
+    create: "Создать зону", update: "Сохранить на датчике", delete: "Удалить", clear: "Очистить",
+    undo: "Отменить ход", discard: "Сбросить", cancel: "Отмена", pending: "Проверяем датчик…",
+    saved: "Подтверждено датчиком", confirm: "Удалить с датчика?", cells: "Клеток",
+    choose: "Зона датчика", draw: "Проведите по пустым клеткам, чтобы рисовать, или по закрашенным, чтобы стирать.",
+    readonly: "Этот тип зоны доступен только для просмотра.", dirty: "Есть несохранённые изменения",
+    offline: "Нет ответа от датчика. Проверьте подключение Matter.",
+    unauthorized: "Нет прав на управление этим датчиком.",
+    incomplete: "Датчик вернул неполную карту.", grid: "Для записи нужна сетка датчика 16 × 16.",
+    conflict: "Карта изменилась. Обновите её перед записью.",
+    preload: "Проверьте, что в Matter Server загружен yndx-tracking-model.mjs с командами зон.",
+    unverified: "Запись не подтверждена. Обновите карту и проверьте зону.",
+    refresh: "Загрузить карту заново и сбросить рисунок?",
+  },
+  en: {
+    edit: "Edit zones", close: "Done", reload: "Refresh", empty: "Empty slot",
+    enabled: "Enabled", disabled: "Disabled", enable: "Enable", disable: "Disable",
+    create: "Create zone", update: "Save to radar", delete: "Delete", clear: "Clear",
+    undo: "Undo", discard: "Reset", cancel: "Cancel", pending: "Checking radar…",
+    saved: "Verified on radar", confirm: "Delete from radar?", cells: "Cells",
+    choose: "Radar zone", draw: "Drag from an empty cell to draw or from a painted cell to erase.",
+    readonly: "This zone type is read-only.", dirty: "Unsaved changes",
+    offline: "Radar unavailable. Check the Matter connection.",
+    unauthorized: "You do not have permission to control this radar.",
+    incomplete: "The radar returned an incomplete map.", grid: "Writing requires a 16 × 16 radar grid.",
+    conflict: "Map changed. Refresh before writing.",
+    preload: "Load yndx-tracking-model.mjs with zone commands in Matter Server.",
+    unverified: "Write not confirmed. Refresh and check the zone.",
+    refresh: "Reload the radar map and discard your drawing?",
+  },
+};
+
+function control(text, action, style = "") {
+  const button = create("button", "tracking-control " + style, text);
+  button.type = "button";
+  button.addEventListener("click", action);
+  return button;
+}
+
+// Independent of Lovelace's optional 20 × 20 display-only layout.
+class RadarZoneEditor {
+  constructor(owner, title, labels, t) {
+    this.owner = owner;
+    this.device = owner.config.device;
+    this.labels = labels;
+    this.t = t;
+    this.title = title;
+    this.index = 0;
+    this.history = [];
+    this.cells = new Set();
+    this.root = create("section", "radar-edit");
+    owner.card.replaceChildren(this.root);
+  }
+
+  get slot() { return this.data?.slots[this.index]; }
+  get dirty() {
+    return !!this.slot && (this.cells.size !== this.slot.cells.length ||
+      this.slot.cells.some((c) => !this.cells.has(c)));
+  }
+
+  name(index) {
+    const name = this.owner.config.zones[index]?.name ||
+      this.owner.radarMap?.zones.find((z) => z.endpoint === index + 2)?.name;
+    return [this.labels.zone + " " + (index + 1), name].filter(Boolean).join(" · ");
+  }
+
+  select(index) {
+    this.index = index;
+    this.cells = new Set(this.slot.cells);
+    this.history = [];
+    this.cursor = this.slot.cells[0] ?? 8;
+    this.stroke = null;
+    if (!this.blocked) this.notice = "";
+    if (!this.busy) this.render();
+  }
+
+  async request(operation) {
+    if (this.busy || this.owner.zoneEditor !== this || (operation && this.blocked)) return;
+    const message = { type: "yndx_presence/zones", device_id: this.device };
+    if (operation) {
+      message.operation = operation;
+      message.endpoint = this.slot.endpoint;
+      message.revision = this.data.revision;
+      if (operation === "create" || operation === "update") message.cells = [...this.cells];
+    }
+    this.busy = true;
+    this.stroke = null;
+    this.notice = "";
+    this.render();
+    try {
+      const result = await this.owner.home.callWS(message);
+      if (this.owner.zoneEditor !== this) return;
+      this.data = result;
+      this.owner.radarMap = result.map;
+      this.blocked = false;
+      this.select(this.index);
+      if (operation) this.notice = this.t.saved;
+    } catch (error) {
+      this.notice = this.t[error?.code] || (operation ? this.t.unverified : this.t.offline);
+      this.blocked = true;
+    } finally {
+      this.busy = false;
+      if (this.owner.zoneEditor === this) this.render();
+    }
+  }
+
+  render() {
+    const { t, slot } = this;
+    const top = create("header");
+    const title = create("div");
+    title.append(create("h2", "", this.title), create("div", "summary", t.choose + " · Matter"));
+    const tools = create("div", "header-actions");
+    const reload = control(t.reload, () => {
+      if (!this.dirty || window.confirm(t.refresh)) this.request();
+    });
+    this.close = control(t.close, () => this.owner.closeZones());
+    reload.disabled = this.close.disabled = this.busy;
+    tools.append(reload, this.close);
+    top.append(title, tools);
+    this.root.replaceChildren(top);
+    this.info = create("div", "tracking-status", this.busy ? t.pending : this.notice);
+    this.info.setAttribute("role", "status");
+    this.info.dataset.error = String(!!this.blocked);
+    if (!slot) { this.root.append(this.info); return; }
+
+    this.picker = create("select");
+    this.picker.setAttribute("aria-label", t.choose);
+    this.data.slots.forEach((s, i) => {
+      const state = s.empty ? t.empty : s.enabled ? t.enabled : t.disabled;
+      this.picker.add(new Option(this.name(i) + " · " + state, i));
+    });
+    this.picker.value = String(this.index);
+    this.picker.onchange = () => this.select(Number(this.picker.value));
+    this.picker.style.borderInlineStart = "5px solid " + ZONE_COLORS[this.index];
+    const row = create("div", "radar-tools");
+    this.toggle = control(slot.enabled ? t.disable : t.enable, () => this.request(slot.enabled ? "disable" : "enable"));
+    row.append(this.picker);
+    if (!slot.empty && slot.editable) row.append(this.toggle);
+    this.root.append(row);
+    this.grid = create("div", "radar-grid");
+    this.grid.setAttribute("role", "group");
+    this.grid.setAttribute("aria-label", this.name(this.index) + ". " + t.draw);
+    this.grid.tabIndex = slot.editable ? 0 : -1;
+    this.grid.dir = "ltr";
+    const { boundary, scale, zones } = this.data.map;
+    if (boundary.length) this.grid.append(polygonArea(boundary, "var(--secondary-background-color)", null, "grid-field"));
+    for (const zone of zones) {
+      if (zone.points?.length && zone.endpoint) this.grid.append(polygonArea(zone.points, ZONE_COLORS[zone.endpoint - 2]));
+    }
+    this.tiles = Array.from({length: 256}, () => create("span", "tile"));
+    this.grid.append(...this.tiles);
+    if (boundary.length) this.grid.append(polygonOutline(boundary));
+    if (scale.radar) {
+      const marker = create("span", "radar-marker");
+      marker.style.left = scale.radar[0] + "%";
+      marker.style.top = scale.radar[1] + "%";
+      this.grid.append(marker);
+    }
+    this.root.append(this.grid);
+    const toolbar = create("div", "radar-tools");
+    this.count = create("span", "summary");
+    this.undo = control(t.undo, () => { this.cells = this.history.pop(); this.changed(); });
+    this.clear = control(t.clear, () => { this.remember(); this.cells.clear(); this.changed(); });
+    this.reset = control(t.discard, () => this.select(this.index));
+    toolbar.append(this.count, this.undo, this.clear, this.reset);
+    const bottom = create("div", "radar-tools");
+    this.save = control(slot.empty ? t.create : t.update, () => this.request(slot.empty ? "create" : "update"), "primary");
+    this.remove = control(t.delete, () => {
+      if (window.confirm(this.name(this.index) + " · " + t.confirm)) this.request("delete");
+    }, "danger");
+    bottom.append(this.save);
+    if (!slot.empty) bottom.append(this.remove);
+    if (slot.editable) {
+      this.root.append(toolbar, bottom);
+      if (!this.busy && !this.blocked) this.bindGrid();
+    }
+    this.root.append(this.info);
+    this.paint();
+  }
+
+  paint() {
+    const locked = this.busy || this.blocked || !this.slot.editable;
+    this.close.disabled = this.busy || this.dirty;
+    this.picker.disabled = this.close.disabled || this.blocked;
+    this.save.disabled = locked || !this.dirty || !this.cells.size;
+    this.toggle.disabled = this.remove.disabled = locked || this.dirty;
+    this.undo.disabled = this.busy || !this.history.length;
+    this.clear.disabled = locked || !this.cells.size;
+    this.reset.disabled = this.busy || !this.dirty;
+    this.count.textContent = this.t.cells + " · " + this.cells.size;
+    this.info.textContent = this.busy ? this.t.pending : this.notice ||
+      (!this.slot.editable ? this.t.readonly : this.dirty ? this.t.dirty : this.t.draw);
+    const colors = new Map();
+    for (const [i, slot] of this.data.slots.entries()) {
+      if (i !== this.index) for (const cell of slot.cells) colors.set(cell, ZONE_COLORS[i]);
+    }
+    this.tiles.forEach((tile, cell) => {
+      const selected = this.cells.has(cell);
+      tile.style.backgroundColor = selected ? ZONE_COLORS[this.index] : colors.get(cell) || "";
+      tile.style.opacity = !selected && colors.has(cell) ? ".32" : "1";
+      tile.classList.toggle("cursor", cell === this.cursor);
+    });
+  }
+
+  changed() {
+    if (!this.blocked) this.notice = "";
+    this.paint();
+  }
+
+  remember() {
+    if (this.history.length >= 50) this.history.shift();
+    this.history.push(new Set(this.cells));
+  }
+
+  bindGrid() {
+    const grid = this.grid;
+    const point = (event) => {
+      const rect = grid.getBoundingClientRect();
+      const x = Math.floor((event.clientX - rect.left) * 16 / rect.width);
+      const y = Math.floor((event.clientY - rect.top) * 16 / rect.height);
+      return x >= 0 && x < 16 && y >= 0 && y < 16 ? [x, y] : null;
+    };
+    const draw = (event) => {
+      const p = point(event);
+      if (!p || event.pointerId !== this.stroke?.id) return;
+      const [x, y] = this.stroke.last;
+      const dx = p[0] - x, dy = p[1] - y;
+      const steps = Math.max(1, Math.abs(dx), Math.abs(dy));
+      for (let i = 1; i <= steps; i++) {
+        const c = Math.round(x + dx * i / steps) + 16 * Math.round(y + dy * i / steps);
+        if (this.stroke.erase) this.cells.delete(c); else this.cells.add(c);
+      }
+      this.stroke.last = p;
+      this.changed();
+    };
+    grid.onpointerdown = (event) => {
+      const p = point(event);
+      if (!p || event.button !== 0 || this.stroke) return;
+      grid.setPointerCapture(event.pointerId);
+      this.remember();
+      this.stroke = { id: event.pointerId, last: p, erase: this.cells.has(p[0] + 16 * p[1]) };
+      draw(event);
+    };
+    grid.onpointermove = draw;
+    grid.onpointerup = (e) => {
+      draw(e);
+      if (this.stroke?.id === e.pointerId) this.stroke = null;
+    };
+    grid.onpointercancel = grid.onlostpointercapture = (e) => {
+      if (this.stroke?.id === e.pointerId) this.stroke = null;
+    };
+    grid.onkeydown = (e) => {
+      const x = this.cursor % 16;
+      const delta = {ArrowUp: -16, ArrowDown: 16, ArrowLeft: x ? -1 : 0, ArrowRight: x < 15 ? 1 : 0};
+      if (e.key === " " || e.key === "Enter") {
+        this.remember();
+        if (!this.cells.delete(this.cursor)) this.cells.add(this.cursor);
+      } else if (Object.hasOwn(delta, e.key)) {
+        const next = this.cursor + delta[e.key];
+        if (next >= 0 && next < 256) this.cursor = next;
+      } else return;
+      e.preventDefault();
+      this.changed();
+    };
+  }
+}
 
 class YndxPresenceCard extends HTMLElement {
   static getStubConfig(hass) {
@@ -399,7 +678,10 @@ class YndxPresenceCard extends HTMLElement {
     const entities = [config.entity, ...normalized.map(({ entity }) => entity)];
     if (new Set(entities).size !== entities.length) throw new Error("Use a different entity for each zone");
     const layout = ZONE_KEYS.map((key, index) => zoneLayout(config[key], index));
-    if (config.device !== this.config?.device) this.resetTracking();
+    if (config.device !== this.config?.device) {
+      this.zoneEditor = undefined;
+      this.resetTracking();
+    }
     this.config = { ...config, zones: config.device ? layout : normalized };
     this.renderKey = undefined;
     this.refreshDeviceBinding();
@@ -416,7 +698,23 @@ class YndxPresenceCard extends HTMLElement {
     this.scheduleTracking();
   }
 
+  openZones(title, labels, t) {
+    this.mapRequest = undefined;
+    this.zoneEditor = new RadarZoneEditor(this, title, labels, t);
+    this.zoneEditor.request();
+  }
+
+  closeZones() {
+    this.zoneEditor = undefined;
+    this.renderKey = undefined;
+    this.mapLastRead = 0;
+    this.render();
+    this.refreshRadarMap();
+    this.card.querySelector(".edit-zones")?.focus({ preventScroll: true });
+  }
+
   refreshRadarMap() {
+    if (this.zoneEditor) return;
     const device = this.config?.device;
     if (!device || !this.home?.callWS) return;
     const useAlice = this.config.use_alice_map === true;
@@ -425,7 +723,6 @@ class YndxPresenceCard extends HTMLElement {
     if (this.mapRequestKey === key && (this.mapRequest || now - this.mapLastRead < 60_000)) return;
     if (this.mapRequestKey !== key) {
       this.radarMap = undefined;
-      this.layer = undefined;
     }
     this.mapRequestKey = key;
     const request = this.home.callWS({
@@ -435,7 +732,6 @@ class YndxPresenceCard extends HTMLElement {
     request.then((map) => {
       if (this.mapRequest !== request) return;
       this.radarMap = map;
-      if (this.layer === "exclusions" && !map?.zones.some(isExclusion)) this.layer = undefined;
       this.render();
     }).catch(() => undefined).finally(() => {
       if (this.mapRequest !== request) return;
@@ -482,7 +778,7 @@ class YndxPresenceCard extends HTMLElement {
   }
 
   render() {
-    if (!this.config || !this.home) return;
+    if (!this.config || !this.home || this.zoneEditor) return;
     const { config, home } = this;
     const locale = home.language?.split(/[-_]/)[0];
     const labels = LABELS[locale] ?? LABELS.en;
@@ -496,7 +792,7 @@ class YndxPresenceCard extends HTMLElement {
     const zones = config.device
       ? config.zones.map((zone) => ({ ...zone, entity: binding?.zones[zone.index] }))
         .filter((zone) => zone.entity && !zone.hidden &&
-          (zone.name || zone.rect || zone.cells?.length ||
+          (zone.rect || zone.cells?.length ||
             (emptyEndpoints ? !emptyEndpoints.includes(zone.index + 2)
               : !geometry || importedByEndpoint.has(zone.index + 2))))
       : config.zones;
@@ -505,12 +801,12 @@ class YndxPresenceCard extends HTMLElement {
       ? home.formatEntityState(light) : "";
     const message = room ? `${labels.room} · ${labels[stateOf(home, room)]}`
       : config.device ? binding ? labels.noSensors : labels.loading : labels.selectDevice;
-    const title = config.title || home.devices?.[config.device]?.name_by_user ||
-      home.devices?.[config.device]?.name || "YNDX-00525";
     const devicePage = config.device || home.entities?.[config.entity]?.device_id;
-    const showZones = this.layer !== "monitoring" || !geometry?.boundary?.length;
-    const showExclusions = this.layer === "exclusions";
-    const key = JSON.stringify([locale, title, message, lightText, devicePage, showZones, showExclusions, geometry, ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
+    const device = home.devices?.[devicePage];
+    const area = home.areas?.[device?.area_id]?.name || home.areas?.[home.entities?.[room]?.area_id]?.name;
+    const title = config.title?.trim() || area || device?.name_by_user || device?.name || "YNDX-00525";
+    const key = JSON.stringify([locale, title, message, lightText, devicePage, geometry,
+      ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
     if (key === this.renderKey) return;
     this.renderKey = key;
 
@@ -557,12 +853,12 @@ class YndxPresenceCard extends HTMLElement {
     }
     if (geometry?.boundary?.length) {
       map.append(polygonArea(geometry.boundary, undefined, undefined, "map-boundary"));
-      if (!showZones) map.append(polygonOutline(geometry.boundary));
+      map.append(polygonOutline(geometry.boundary));
     }
     for (const zone of geometry?.zones ?? []) {
-      if (isExclusion(zone) && showZones && zone.points?.length && zone.enabled) {
+      if (isExclusion(zone) && zone.points?.length && zone.enabled) {
         map.append(polygonArea(zone.points, "var(--error-color, #d65b69)"), polygonOutline(zone.points, "exclusion-outline"));
-      } else if (showZones && !showExclusions && !zone.endpoint && zone.points?.length && zone.enabled) {
+      } else if (!zone.endpoint && zone.points?.length && zone.enabled) {
         const area = polygonArea(zone.points, ZONE_COLORS[0]);
         if (zone.name) area.title = zone.name;
         map.append(area);
@@ -574,16 +870,17 @@ class YndxPresenceCard extends HTMLElement {
       const state = imported?.enabled === false ? "unavailable" : stateOf(home, zone.entity);
       const name = imported?.name || zone.name || `${labels.zone} ${zone.index + 1}`;
       const row = create("li");
-      const status = this.zoneButton("zone", zone.entity, state, name, labels[state]);
+      const stateLabel = imported?.enabled === false ? (ZONE_TEXT[locale] ?? ZONE_TEXT.en).disabled : labels[state];
+      const status = this.zoneButton("zone", zone.entity, state, name, stateLabel);
       const label = create("span", "zone-label");
       const dot = create("span", "zone-dot");
       dot.style.backgroundColor = ZONE_COLORS[zone.index];
       label.append(dot, create("span", "", name));
-      status.append(label, create("span", "zone-state", labels[state]));
+      status.append(label, create("span", "zone-state", stateLabel));
       row.append(status);
       list.append(row);
 
-      if (!showZones || showExclusions || (imported && isExclusion(imported))) continue;
+      if (imported && isExclusion(imported)) continue;
       if (imported?.points?.length) {
         map.append(polygonArea(imported.points, ZONE_COLORS[zone.index], state));
         continue;
@@ -612,35 +909,23 @@ class YndxPresenceCard extends HTMLElement {
     this.paintTracking();
     const focused = this.shadowRoot.activeElement?.dataset;
     this.card.replaceChildren(header);
-    if (this.trackingStatus) this.card.append(this.trackingStatus);
-    if (geometry?.boundary?.length) {
-      const layers = create("div", "layer-bar");
-      const button = (layer, text, active) => {
-        const node = create("button", "", text);
-        node.type = "button";
-        node.dataset.layer = layer;
-        node.setAttribute("aria-pressed", String(active));
-        node.addEventListener("click", () => {
-          this.layer = layer;
-          this.render();
-        });
-        return node;
-      };
-      layers.append(button("zones", labels.zones, showZones && !showExclusions));
-      if (geometry.zones.some((zone) => isExclusion(zone) && zone.points?.length)) {
-        layers.append(button("exclusions", labels.exclusion, showExclusions));
-      }
-      layers.append(button("monitoring", labels.monitoring, !showZones));
-      this.card.append(layers);
+
+    if (config.device) {
+      const t = ZONE_TEXT[locale] ?? ZONE_TEXT.en;
+      const edit = control(t.edit, () => this.openZones(title, labels, t), "edit-zones");
+      const bar = create("div", "radar-status");
+      bar.append(this.trackingStatus, edit);
+      this.card.append(bar);
+      if (focused?.editZones) edit.focus({ preventScroll: true });
+      edit.dataset.editZones = "true";
     }
     if (config.device || map.children.length > 1) this.card.append(frame);
     if (list.children.length) this.card.append(list);
     if (focused?.trackingControl) this.trackingButton?.focus({ preventScroll: true });
     else if (focused?.deviceLink) this.card.querySelector(".device-link")?.focus({ preventScroll: true });
-    else if (focused?.entity || focused?.layer) {
+    else if (focused?.entity) {
       Array.from(this.card.querySelectorAll("button")).find(
-        (button) => focused.layer ? button.dataset.layer === focused.layer
-          : button.dataset.entity === focused.entity && button.dataset.view === focused.view,
+        (button) => button.dataset.entity === focused.entity && button.dataset.view === focused.view,
       )?.focus({ preventScroll: true });
     }
   }
@@ -729,7 +1014,7 @@ class YndxPresenceEditor extends HTMLElement {
     const toolbar = create("div", "toolbar");
     toolbar.append(this.eraseButton, this.clearButton, this.undoButton);
     this.drawing = create("section");
-    const help = create("p", "help", "Select a zone, then click or drag to paint. Use the arrow keys and Space to paint with a keyboard. Save the card to keep the layout.");
+    const help = create("p", "help", "Display only. Use Edit zones on the dashboard for real radar changes. Click or drag to paint. Use the arrow keys and Space to paint with a keyboard. Save the card to keep the layout.");
     help.id = "drawing-help";
     this.drawing.append(zoneFields, this.map, toolbar, help);
     this.legacy = create("p", "help", "This card uses entity IDs. Edit its configuration in YAML or add a new card to use the device-based map editor.");

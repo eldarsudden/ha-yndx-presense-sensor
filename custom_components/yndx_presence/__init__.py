@@ -19,6 +19,7 @@ from homeassistant.loader import async_get_integration
 from .alice import websocket_alice_map
 from .protocol import ZONE_PATHS, is_yndx_00525, radar_snapshot
 from .tracking import stop_all_tracking, websocket_live_targets, websocket_set_tracking
+from .zones import websocket_zones
 
 DOMAIN = "yndx_presence"
 CARD_URL = f"/{DOMAIN}/yndx-presence-card.js"
@@ -31,10 +32,11 @@ SNAPSHOT_SCHEMA = vol.Schema(
 )
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Register the read-only dashboard map and tracking commands."""
+    """Register dashboard, zone and tracking commands."""
     websocket_api.async_register_command(hass, websocket_alice_map)
     websocket_api.async_register_command(hass, websocket_live_targets)
     websocket_api.async_register_command(hass, websocket_set_tracking)
+    websocket_api.async_register_command(hass, websocket_zones)
     return True
 
 
