@@ -180,6 +180,19 @@ function addScale(frame, map, scale) {
   }
 }
 
+const DISPLAY_MODES = ["auto", "compact", "full"];
+const COMPACT_STYLES = `
+  .radar-heading { gap: 8px; }
+    .radar-heading > div:first-child { flex-basis: 100px; }
+    .radar-heading > button { font-size: .84rem; padding-inline: 8px; }
+    .radar-status .header-actions { flex-direction: column; align-items: flex-end; }
+    .radar-status .device-link, .radar-status .edit-zones { padding-block: 4px; }
+    .room-prefix, .radar-status .wide-status { display: none; }
+    .radar-status .compact-status { display: inline; }
+    .radar-status { margin-top: 10px; }
+    .radar-status .tracking-status { font-size: .84rem; flex-basis: 95px; }
+`;
+
 const STYLES = `
   ha-card { display: block; padding: 18px; container-type: inline-size; }
   header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
@@ -225,16 +238,9 @@ const STYLES = `
   .radar-heading > div:first-child { flex: 1 1 120px; overflow-wrap: anywhere; }
   .radar-heading > button { margin-inline-start: auto; }
   .edit-zones { flex-shrink: 0; padding: 5px 0; background: none; border: 0; color: var(--primary-color); }
-  @container (max-width: 375px) {
-    .radar-heading { gap: 8px; }
-    .radar-heading > div:first-child { flex-basis: 100px; }
-    .radar-heading > button { font-size: .84rem; padding-inline: 8px; }
-    .radar-status .header-actions { flex-direction: column; align-items: flex-end; }
-    .radar-status .device-link, .radar-status .edit-zones { padding-block: 4px; }
-    .room-prefix, .radar-status .wide-status { display: none; }
-    .radar-status .compact-status { display: inline; }
-    .radar-status { margin-top: 10px; }
-    .radar-status .tracking-status { font-size: .84rem; flex-basis: 95px; }
+  ha-card[data-display-mode="compact"] { ${COMPACT_STYLES} }
+  ha-card[data-display-mode="auto"] {
+    @container (max-width: 375px) { ${COMPACT_STYLES} }
   }
   .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
     color: var(--secondary-text-color); font-size: .78rem; }
@@ -804,6 +810,9 @@ class YndxPresenceCard extends MatterDeviceElement {
       this.zoneEditor = undefined;
       this.resetTracking();
     }
+    const mode = config.display_mode ?? "auto";
+    if (!DISPLAY_MODES.includes(mode)) throw new Error("display_mode must be auto, compact or full");
+    this.card.dataset.displayMode = mode;
     this.config = { ...config, zones: config.device ? layout : normalized };
     this.renderKey = undefined;
     this.refreshDeviceBinding();
@@ -1046,6 +1055,11 @@ class YndxPresenceEditor extends MatterDeviceElement {
     this.cursor = 0;
     this.device = create("select");
     this.titleField = create("input");
+    this.displayMode = create("select");
+    this.modeField = labeledInput("Card layout", this.displayMode);
+    this.setModeLanguage("en");
+    this.displayMode.addEventListener("change", () =>
+      this.update({ ...this.config, display_mode: this.displayMode.value }));
     this.aliceMap = create("input");
     this.aliceMap.type = "checkbox";
     this.zonePicker = create("select");
@@ -1069,7 +1083,7 @@ class YndxPresenceEditor extends MatterDeviceElement {
     });
     this.undoButton = this.button("Undo drawing", () => this.undoDrawing());
     const fields = create("div", "fields");
-    fields.append(labeledInput("YNDX-00525 device", this.device), labeledInput("Card title", this.titleField));
+    fields.append(labeledInput("YNDX-00525 device", this.device), labeledInput("Card title", this.titleField), this.modeField);
     this.aliceOption = labeledInput("Use Home with Alice map", this.aliceMap);
     this.aliceOption.className = "checkbox";
     const zoneFields = create("div", "fields");
@@ -1117,7 +1131,18 @@ class YndxPresenceEditor extends MatterDeviceElement {
     this.map.addEventListener("keydown", (event) => this.onKey(event));
   }
 
+  setModeLanguage(language) {
+    const ru = language?.split(/[-_]/)[0] === "ru";
+    if (this.modeRussian === ru) return;
+    this.modeRussian = ru;
+    this.modeField.firstChild.textContent = ru ? "Вид карточки" : "Card layout";
+    const names = ru ? ["Автоматически", "Компактный", "Полный"] : ["Automatic", "Compact", "Full"];
+    this.displayMode.replaceChildren(...DISPLAY_MODES.map((mode, i) => new Option(names[i], mode)));
+    this.displayMode.value = this.config?.display_mode ?? "auto";
+  }
+
   set hass(home) {
+    this.setModeLanguage(home.language);
     this.home = home;
     if (this.devices !== home.devices) {
       this.devices = home.devices;
@@ -1184,6 +1209,7 @@ class YndxPresenceEditor extends MatterDeviceElement {
     this.drawing.hidden = legacy || !this.config.device;
     this.aliceOption.hidden = this.drawing.hidden;
     this.aliceMap.checked = this.config.use_alice_map === true;
+    this.displayMode.value = this.config.display_mode ?? "auto";
     this.titleField.value = this.config.title || "";
     if (this.drawing.hidden) return;
     const layout = this.cellSets();
