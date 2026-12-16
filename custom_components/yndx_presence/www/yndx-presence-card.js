@@ -219,22 +219,21 @@ const STYLES = `
   .radar-edit .tracking-status { min-height: 2.4em; }
   .radar-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-top: 6px; }
   .radar-status .tracking-status { flex: 1 1 115px; overflow-wrap: anywhere; margin-top: 0; }
-  .radar-status .tracking-control { margin-inline-start: auto; }
+  .radar-status .header-actions { margin-inline-start: auto; gap: 0 14px; justify-content: flex-end; }
   .compact-status { display: none; }
-  .card-header { gap: 0 6px; }
-  .card-header h2 { overflow-wrap: anywhere; }
-  .card-header .header-actions { margin-inline-start: auto; gap: 0 12px; justify-content: flex-end; }
-  .card-header .summary { flex-basis: 100%; }
+  .radar-heading { align-items: center; }
+  .radar-heading > div:first-child { flex: 1 1 120px; overflow-wrap: anywhere; }
+  .radar-heading > button { margin-inline-start: auto; }
   .edit-zones { flex-shrink: 0; padding: 5px 0; background: none; border: 0; color: var(--primary-color); }
   @container (max-width: 375px) {
-    .card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; }
-    .card-header .summary { grid-column: 1; }
-    .card-header .header-actions { grid-area: 1 / 2 / 3 / 3; flex-direction: column; align-items: flex-end; }
-    .card-header .device-link, .card-header .edit-zones { padding-block: 4px; }
+    .radar-heading { gap: 8px; }
+    .radar-heading > div:first-child { flex-basis: 100px; }
+    .radar-heading > button { font-size: .84rem; padding-inline: 8px; }
+    .radar-status .header-actions { flex-direction: column; align-items: flex-end; }
+    .radar-status .device-link, .radar-status .edit-zones { padding-block: 4px; }
     .room-prefix, .radar-status .wide-status { display: none; }
     .radar-status .compact-status { display: inline; }
     .radar-status { margin-top: 10px; }
-    .radar-status .tracking-control { font-size: .84rem; padding-inline: 8px; }
     .radar-status .tracking-status { font-size: .84rem; flex-basis: 95px; }
   }
   .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
@@ -879,28 +878,23 @@ class YndxPresenceCard extends MatterDeviceElement {
     if (key === this.renderKey) return;
     this.renderKey = key;
 
-    const header = create("header", "card-header");
-    header.append(create("h2", "", title));
+    const header = create("header", "radar-heading");
+    const heading = create("div");
+    const summary = create("div", "summary");
+    if (room) summary.append(create("span", "room-prefix", labels.room + " · "));
+    summary.append([room ? labels[stateOf(home, room)] : message, lightText].filter(Boolean).join(" · "));
+    heading.append(create("h2", "", title), summary);
+    header.append(heading);
     this.trackingButton = undefined;
     this.trackingStatus = undefined;
+    const actions = create("div", "header-actions");
     if (devicePage) {
-      const actions = create("div", "header-actions");
       const link = create("a", "device-link", labels.device);
       link.href = `/config/devices/device/${encodeURIComponent(devicePage)}`;
       link.dataset.deviceLink = "true";
       actions.append(link);
-      if (config.device) {
-        const t = ZONE_TEXT[locale] ?? ZONE_TEXT.en;
-        const edit = control(t.edit, () => this.openZones(title, labels, t), "edit-zones");
-        edit.dataset.editZones = "true";
-        actions.append(edit);
-      }
-      header.append(actions);
+      if (!config.device) header.append(actions);
     }
-    const summary = create("div", "summary");
-    if (room) summary.append(create("span", "room-prefix", labels.room + " · "));
-    summary.append([room ? labels[stateOf(home, room)] : message, lightText].filter(Boolean).join(" · "));
-    header.append(summary);
     const frame = create("div", "map-frame");
     const map = create("div", "map");
     map.setAttribute("role", "group");
@@ -980,13 +974,18 @@ class YndxPresenceCard extends MatterDeviceElement {
       this.trackingButton.dataset.trackingControl = "true";
       this.paintTrackingControls();
       const bar = create("div", "radar-status");
-      bar.append(this.trackingStatus, this.trackingButton);
+      header.append(this.trackingButton);
+      const t = ZONE_TEXT[locale] ?? ZONE_TEXT.en;
+      const edit = control(t.edit, () => this.openZones(title, labels, t), "edit-zones");
+      edit.dataset.editZones = "true";
+      actions.append(edit);
+      bar.append(this.trackingStatus, actions);
       this.card.append(bar);
     }
     if (config.device || map.children.length > 1) this.card.append(frame);
     if (list.children.length) this.card.append(list);
     if (focused?.trackingControl) this.trackingButton?.focus({ preventScroll: true });
-    else if (focused?.editZones) header.querySelector(".edit-zones")?.focus({ preventScroll: true });
+    else if (focused?.editZones) this.card.querySelector(".edit-zones")?.focus({ preventScroll: true });
     else if (focused?.deviceLink) this.card.querySelector(".device-link")?.focus({ preventScroll: true });
     else if (focused?.entity) {
       Array.from(this.card.querySelectorAll("button")).find(

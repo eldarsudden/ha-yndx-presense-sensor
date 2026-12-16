@@ -40,7 +40,7 @@ The header uses the custom card title, then the Home Assistant area, then the de
 
 Use a device-based card and the [Matter Server model with zone commands](tools/matter-server/README.md). The original tracking-only model needs updating. The editor uses Home Assistant's existing Matter connection and needs control permission for the radar. Tested protocol on YNDX-00525 build 83 and matter.js Server 1.6.1.
 
-1. Select **Edit zones** next to **Device** in the top right of the card. The editor reads the native 16 × 16 grid directly over Matter. Slots 1–5 correspond to endpoints 2–6.
+1. Select **Edit zones** next to **Device** in the tracking status row. The editor reads the native 16 × 16 grid directly over Matter. Slots 1–5 correspond to endpoints 2–6.
 2. Select an empty slot to create a zone or choose a saved zone. Drag from an empty cell to draw or from a selected cell to erase. Keyboard users can move with the arrow keys and toggle with Space or Enter.
 3. **Undo**, **Clear** and **Reset** only affect the draft. Choose **Create zone** or **Save to radar** to write it. Save or reset before switching slots or finishing.
 4. **Disable** and **Enable** apply immediately. **Delete** asks for confirmation. These operations affect the physical radar and may affect automations.
@@ -58,7 +58,7 @@ To supply a display-only layout for a missing polygon, edit the card, select a z
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=1.0.2` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=1.0.3` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 
@@ -82,7 +82,7 @@ To identify which entity belongs to a detection zone, walk through your zones an
 
 ## Live positions
 
-Live dots require Matter Server 1.6.1 or later and a device-based card. Select **Start tracking** beside the tracking status to begin one five-minute session for the radar. All cards for that radar share the session. Use **Stop tracking** to end it early. The card also displays coordinates when another app has already started reporting.
+Live dots require Matter Server 1.6.1 or later and a device-based card. Select **Start tracking** in the top right of the card to begin one five-minute session for the radar. All cards for that radar share the session. Use **Stop tracking** to end it early. The card also displays coordinates when another app has already started reporting.
 
 If Matter Server reports an unknown attribute, install the [optional Yandex cluster model](tools/matter-server/README.md) to start the stream from Home Assistant. The card clears its dots when the radar stops reporting positions. Room and zone occupancy remain available through Matter when tracking is off.
 
