@@ -136,6 +136,77 @@ function polygonArea(points, color, state, className = "imported-shape") {
   return shape;
 }
 
+// Use the widest interior span through the middle, including for concave zones.
+function polygonLabelPosition(points) {
+  const heights = points.map(([, y]) => y);
+  const y = (Math.min(...heights) + Math.max(...heights)) / 2;
+  const crossings = [];
+  for (const [i, [x1, y1]] of points.entries()) {
+    const [x2, y2] = points[(i + 1) % points.length];
+    if ((y1 > y) !== (y2 > y)) crossings.push(x1 + (y - y1) * (x2 - x1) / (y2 - y1));
+  }
+  crossings.sort((a, b) => a - b);
+  let width = 0;
+  let position;
+  for (let i = 1; i < crossings.length; i += 2) {
+    const span = crossings[i] - crossings[i - 1];
+    if (span > width) {
+      width = span;
+      position = [(crossings[i] + crossings[i - 1]) / 2, y];
+    }
+  }
+  return position;
+}
+
+function cellLabelPosition(cells) {
+  const centers = cells.map(positionFor);
+  const x = centers.reduce((sum, cell) => sum + cell.x, 0) / centers.length;
+  const y = centers.reduce((sum, cell) => sum + cell.y, 0) / centers.length;
+  const distance = (cell) => Math.hypot(cell.x - x, cell.y - y);
+  const nearest = centers.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+  return [nearest.x + CELL_SIZE / 2, nearest.y + CELL_SIZE / 2];
+}
+
+function placeMapLabel(map, label, position) {
+  if (!position) return;
+  const [x, y] = position;
+  label.style.left = `${x}%`;
+  label.style.top = `${y}%`;
+  label.style.transform = `translate(-${x}%, -${y}%)`;
+  map.append(label);
+}
+
+function occupiedOutline(parts, index) {
+  const svgNode = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+  const svg = svgNode("svg");
+  svg.setAttribute("class", "occupied-outline");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+
+  // Subtract the interior of the combined shape so adjoining cells share one outline.
+  const filter = svgNode("filter");
+  filter.id = `occupied-edge-${index}`;
+  const inset = svgNode("feMorphology");
+  inset.setAttribute("operator", "erode");
+  inset.setAttribute("radius", "0.85");
+  const edge = svgNode("feComposite");
+  edge.setAttribute("in", "SourceGraphic");
+  edge.setAttribute("in2", "inset");
+  edge.setAttribute("operator", "out");
+  inset.setAttribute("result", "inset");
+  filter.append(inset, edge);
+  const path = svgNode("path");
+  path.setAttribute("d", parts.map((points) => "M" + points.map((p) => p.join(",")).join(" L") + " Z").join(" "));
+  path.setAttribute("filter", `url(#${filter.id})`);
+  svg.append(filter, path);
+  return svg;
+}
+
+function rectPoints(left, top, right, bottom) {
+  return [[left, top], [right, top], [right, bottom], [left, bottom]];
+}
+
 function polygonOutline(points, className = "monitoring-outline") {
   const outline = create("span", className);
   for (const [index, [x, y]] of points.entries()) {
@@ -182,6 +253,16 @@ function addScale(frame, map, scale) {
 
 const DISPLAY_MODES = ["auto", "compact", "full"];
 const COMPACT_STYLES = `
+  .zone-list { display: none; }
+  .map-zone-name, .occupied-outline { display: block; }
+  .area[data-state="on"] {
+    border-color: var(--occupied-outline-color);
+    box-shadow: inset 0 0 0 1px var(--occupied-outline-color);
+  }
+  .area span { padding: 1px 4px; border-radius: 4px; background: var(--card-background-color, white); }
+  .map-zone-name[data-state="on"], .area[data-state="on"] span {
+    background: #186637; color: white; font-weight: 600;
+  }
   .radar-heading { gap: 8px; }
     .radar-heading > div:first-child { flex-basis: 100px; }
     .radar-heading > button { font-size: .84rem; padding-inline: 8px; }
@@ -277,6 +358,18 @@ const STYLES = `
   .live-target { position: absolute; width: 14px; height: 14px; border-radius: 50%;
     transform: translate(-50%, -50%); background: var(--primary-color, #8159ff);
     box-shadow: 0 0 0 4px var(--card-background-color); }
+  .map { --occupied-outline-color: #9ce8af; }
+  .occupied-outline {
+    display: none; position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; fill: var(--occupied-outline-color);
+  }
+  .map-zone-name {
+    display: none; position: absolute; z-index: 1; max-width: 100%; box-sizing: border-box;
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 0; border-radius: 4px;
+    padding: 1px 4px; background: var(--card-background-color, white);
+    color: var(--primary-text-color, #222); font: inherit; font-size: .75rem;
+  }
+  button.map-zone-name { cursor: pointer; }
   .area {
     position: absolute; box-sizing: border-box; padding: 4px; overflow: hidden;
     display: grid; place-items: center; border: 2px solid var(--secondary-text-color);
@@ -908,7 +1001,7 @@ class YndxPresenceCard extends MatterDeviceElement {
     const map = create("div", "map");
     map.setAttribute("role", "group");
     map.setAttribute("aria-label", labels.map);
-    const list = create("ul");
+    const list = create("ul", "zone-list");
     addScale(frame, map, geometry?.scale);
     const plot = create("div", "map-plot");
     plot.append(map);
@@ -929,6 +1022,9 @@ class YndxPresenceCard extends MatterDeviceElement {
         if (zone.name) area.title = zone.name;
         map.append(area);
       }
+      if (!zone.endpoint && zone.enabled && zone.points?.length && zone.name) {
+        placeMapLabel(map, create("span", "map-zone-name", zone.name), polygonLabelPosition(zone.points));
+      }
     }
 
     for (const [i, zone] of zones.entries()) {
@@ -946,19 +1042,52 @@ class YndxPresenceCard extends MatterDeviceElement {
       row.append(status);
       list.append(row);
 
-      if (imported && isExclusion(imported)) continue;
+      const addName = (position) => {
+        const button = this.zoneButton("map-zone-name", zone.entity, state, name, stateLabel);
+        button.textContent = name;
+        button.title = name;
+        placeMapLabel(map, button, position);
+      };
+      if (imported && isExclusion(imported)) {
+        if (imported.enabled && imported.points?.length) addName(polygonLabelPosition(imported.points));
+        continue;
+      }
       if (imported?.points?.length) {
         map.append(polygonArea(imported.points, ZONE_COLORS[zone.index], state));
+        if (state === "on") map.append(occupiedOutline([imported.points], zone.index));
+        addName(polygonLabelPosition(imported.points));
         continue;
       }
       if (imported?.rects?.length) {
+        let largestArea = 0;
+        let position;
+        const parts = [];
         for (const [left, top, right, bottom] of imported.rects) {
-          const points = [[left, top], [right, top], [right, bottom], [left, bottom]];
+          const size = (right - left) * (bottom - top);
+          if (size > largestArea) {
+            largestArea = size;
+            position = [(left + right) / 2, (top + bottom) / 2];
+          }
+          const points = rectPoints(left, top, right, bottom);
+          parts.push(points);
           map.append(polygonArea(points, ZONE_COLORS[zone.index], state));
         }
+        if (state === "on") map.append(occupiedOutline(parts, zone.index));
+        addName(position);
         continue;
       }
-      for (const cell of new Set(zone.cells)) map.append(createMapCell(cell, zone.index, state));
+      if (zone.cells?.length) {
+        const cells = [...new Set(zone.cells)];
+        for (const cell of cells) map.append(createMapCell(cell, zone.index, state));
+        if (state === "on") {
+          const parts = cells.map((cell) => {
+            const { x, y } = positionFor(cell);
+            return rectPoints(x, y, x + CELL_SIZE, y + CELL_SIZE);
+          });
+          map.append(occupiedOutline(parts, zone.index));
+        }
+        addName(cellLabelPosition(cells));
+      }
       if (zone.rect) {
         const area = this.zoneButton("area", zone.entity, state, name, labels[state]);
         const { x, y, width, height } = zone.rect;
