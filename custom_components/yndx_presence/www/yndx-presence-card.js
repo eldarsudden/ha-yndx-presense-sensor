@@ -158,13 +158,51 @@ function polygonLabelPosition(points) {
   return position;
 }
 
+// Matter represents a painted zone as vertical strips. Merge the horizontal
+// intervals through its middle rather than anchoring a label to a single strip.
+function rectsLabelPosition(rects) {
+  if (!rects.length) return;
+  const edges = [...new Set(rects.flatMap(([, top, , bottom]) => [top, bottom]))].sort((a, b) => a - b);
+  const middleY = (edges[0] + edges[edges.length - 1]) / 2;
+  const middleX = (Math.min(...rects.map(([left]) => left)) +
+    Math.max(...rects.map(([, , right]) => right))) / 2;
+  const spansAt = (y) => {
+    const intervals = rects.filter(([, top, , bottom]) => top <= y && y < bottom)
+      .map(([left, , right]) => [left, right]).sort((a, b) => a[0] - b[0]);
+    const spans = [];
+    for (const [left, right] of intervals) {
+      const last = spans[spans.length - 1];
+      if (last && left <= last[1] + 1e-6) last[1] = Math.max(last[1], right);
+      else spans.push([left, right]);
+    }
+    return spans;
+  };
+  // If the centre falls in a gap, choose the nearest occupied horizontal band.
+  let y = middleY;
+  let spans = spansAt(y);
+  if (!spans.length) {
+    const bands = edges.slice(1).map((edge, i) => (edge + edges[i]) / 2)
+      .sort((a, b) => Math.abs(a - middleY) - Math.abs(b - middleY));
+    for (const band of bands) {
+      spans = spansAt(band);
+      if (spans.length) {
+        y = band;
+        break;
+      }
+    }
+  }
+  if (!spans.length) return;
+  const midpoint = ([left, right]) => (left + right) / 2;
+  spans.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]) ||
+    Math.abs(midpoint(a) - middleX) - Math.abs(midpoint(b) - middleX));
+  return [midpoint(spans[0]), y];
+}
+
 function cellLabelPosition(cells) {
-  const centers = cells.map(positionFor);
-  const x = centers.reduce((sum, cell) => sum + cell.x, 0) / centers.length;
-  const y = centers.reduce((sum, cell) => sum + cell.y, 0) / centers.length;
-  const distance = (cell) => Math.hypot(cell.x - x, cell.y - y);
-  const nearest = centers.reduce((a, b) => distance(a) <= distance(b) ? a : b);
-  return [nearest.x + CELL_SIZE / 2, nearest.y + CELL_SIZE / 2];
+  return rectsLabelPosition(cells.map((cell) => {
+    const { x, y } = positionFor(cell);
+    return [x, y, x + CELL_SIZE, y + CELL_SIZE];
+  }));
 }
 
 function placeMapLabel(map, label, position) {
@@ -172,7 +210,10 @@ function placeMapLabel(map, label, position) {
   const [x, y] = position;
   label.style.left = `${x}%`;
   label.style.top = `${y}%`;
-  label.style.transform = `translate(-${x}%, -${y}%)`;
+  // Percent translations are relative to the label itself, not the map.
+  label.style.transform = "translate(-50%, -50%)";
+  // Keep the label centered even close to the map edge; truncate long names.
+  label.style.maxWidth = `${Math.max(0, 2 * Math.min(x, 100 - x))}%`;
   map.append(label);
 }
 
@@ -364,7 +405,7 @@ const STYLES = `
     pointer-events: none; fill: var(--occupied-outline-color);
   }
   .map-zone-name {
-    display: none; position: absolute; z-index: 1; max-width: 100%; box-sizing: border-box;
+    display: none; position: absolute; z-index: 1; width: max-content; max-width: 100%; box-sizing: border-box;
     overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 0; border-radius: 4px;
     padding: 1px 4px; background: var(--card-background-color, white);
     color: var(--primary-text-color, #222); font: inherit; font-size: .75rem;
@@ -1059,21 +1100,14 @@ class YndxPresenceCard extends MatterDeviceElement {
         continue;
       }
       if (imported?.rects?.length) {
-        let largestArea = 0;
-        let position;
         const parts = [];
         for (const [left, top, right, bottom] of imported.rects) {
-          const size = (right - left) * (bottom - top);
-          if (size > largestArea) {
-            largestArea = size;
-            position = [(left + right) / 2, (top + bottom) / 2];
-          }
           const points = rectPoints(left, top, right, bottom);
           parts.push(points);
           map.append(polygonArea(points, ZONE_COLORS[zone.index], state));
         }
         if (state === "on") map.append(occupiedOutline(parts, zone.index));
-        addName(position);
+        addName(rectsLabelPosition(imported.rects));
         continue;
       }
       if (zone.cells?.length) {
