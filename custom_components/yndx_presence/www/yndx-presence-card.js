@@ -974,7 +974,7 @@ class YndxPresenceCard extends MatterDeviceElement {
     const devicePage = config.device || home.entities?.[config.entity]?.device_id;
     const device = home.devices?.[devicePage];
     const area = home.areas?.[device?.area_id]?.name || home.areas?.[home.entities?.[room]?.area_id]?.name;
-    const title = config.title?.trim() || area || device?.name_by_user || device?.name || "YNDX-00525";
+    const title = config.title?.trim() || area || device?.name_by_user || device?.name || "Yandex Presense Sensor";
     const key = JSON.stringify([locale, title, message, lightText, devicePage, geometry, names,
       ...zones.map(({ entity }) => [entity, stateOf(home, entity)])]);
     if (key === this.renderKey) return;
@@ -1479,8 +1479,8 @@ if (!customElements.get(TAG)) {
   customElements.define(TAG, YndxPresenceCard);
   (window.customCards ??= []).push({
     type: TAG,
-    name: "Yandex YNDX-00525 Presence",
-    description: "Matter occupancy and a room map for the Yandex radar",
+    name: "Yandex Presense Sensor",
+    description: "Matter occupancy and a room map for the Yandex presence sensor (model YNDX-00525)",
     documentationURL: "https://github.com/eldarsudden/ha-yndx-presense-sensor#setup",
   });
 }

@@ -2,13 +2,13 @@
   "config": {
     "step": {
       "user": {
-        "title": "Яндекс YNDX-00525",
-        "description": "Используйте радары Яндекса, уже добавленные в Matter в Home Assistant."
+        "title": "Yandex Presense Sensor",
+        "description": "Используйте датчик присутствия Яндекса (модель YNDX-00525), уже добавленный в Home Assistant через Matter."
       }
     },
     "abort": {
       "matter_not_loaded": "Сначала настройте и запустите интеграцию Matter.",
-      "single_instance_allowed": "Интеграция YNDX-00525 уже настроена."
+      "single_instance_allowed": "Интеграция Yandex Presense Sensor уже настроена."
     }
   }
 }

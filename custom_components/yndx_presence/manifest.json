@@ -1,6 +1,6 @@
 {
   "domain": "yndx_presence",
-  "name": "Yandex YNDX-00525 (Matter)",
+  "name": "Yandex Presense Sensor",
   "after_dependencies": ["frontend", "http", "lovelace", "yandex_station"],
   "codeowners": ["@eldarsudden"],
   "config_flow": true,

@@ -1,6 +1,6 @@
-# Yandex YNDX-00525 (Matter) for Home Assistant
+# Yandex Presense Sensor for Home Assistant
 
-A presence map for the Yandex radar sensor, inspired by [ha-aqara-fp400](https://github.com/RAR/ha-aqara-fp400). The dashboard card highlights occupied zones using the sensor's existing Matter entities. The integration also adds an action that reads vendor-specific attributes through the existing Matter controller.
+A presence map for the Yandex radar presence sensor (model YNDX-00525), inspired by [ha-aqara-fp400](https://github.com/RAR/ha-aqara-fp400). The dashboard card highlights occupied zones using the sensor's existing Matter entities. The integration also adds an action that reads vendor-specific attributes through the existing Matter controller.
 
 Once the sensor is paired with Home Assistant, the card reads its map and occupancy locally over Matter. Home with Alice can still configure zones on the same radar. Enable **Use Home with Alice map** in the card editor to display the matching map, names, and zone types from the optional [Yandex Station integration](https://github.com/AlexxIT/YandexStation).
 
@@ -12,7 +12,7 @@ Home Assistant 2026.12 or later with the Matter integration running and the YNDX
 
 ## Installation
 
-[![Open Yandex YNDX-00525 in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eldarsudden&repository=ha-yndx-presense-sensor&category=integration)
+[![Open Yandex Presense Sensor in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eldarsudden&repository=ha-yndx-presense-sensor&category=integration)
 
 Open the repository in Marketplace, add it as a custom integration if prompted, and select **Install**. You can also use **Settings → Marketplace → Add from link** with this repository's URL. For a manual installation, copy `custom_components/yndx_presence` to the `custom_components` directory in your Home Assistant configuration.
 
@@ -20,15 +20,15 @@ Open the repository in Marketplace, add it as a custom integration if prompted, 
 
 ## Setup
 
-Restart Home Assistant after installation. Go to **Settings → Devices & services → Add integration** and select **Yandex YNDX-00525 (Matter)**.
+Restart Home Assistant after installation. Go to **Settings → Devices & services → Add integration** and select **Yandex Presense Sensor**.
 
 <!-- ha-marketplace:exclude-start -->
 
-[![Set up Yandex YNDX-00525 after installation](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=yndx_presence)
+[![Set up Yandex Presense Sensor after installation](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=yndx_presence)
 
 <!-- ha-marketplace:exclude-end -->
 
-The integration registers the card resource automatically. Reload the dashboard if it was open during setup. Edit your dashboard, select **Add card**, and choose **Yandex YNDX-00525 Presence**.
+The integration registers the card resource automatically. Reload the dashboard if it was open during setup. Edit your dashboard, select **Add card**, and choose **Yandex Presense Sensor**.
 
 If there is one YNDX-00525 on Matter, the card selects it automatically. If there are several, select a device for each card. The card finds the selected device's room occupancy, zone occupancy, and illuminance entities, including renamed entities.
 

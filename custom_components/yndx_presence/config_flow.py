@@ -18,5 +18,5 @@ class YndxPresenceConfigFlow(ConfigFlow, domain=DOMAIN):
         if not self.hass.config_entries.async_loaded_entries("matter"):
             return self.async_abort(reason="matter_not_loaded")
         if user_input is not None:
-            return self.async_create_entry(title="Yandex YNDX-00525", data={})
+            return self.async_create_entry(title="Yandex Presense Sensor", data={})
         return self.async_show_form(step_id="user")
