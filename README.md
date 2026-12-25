@@ -68,7 +68,7 @@ To supply a display-only layout for a missing polygon, edit the card, select a z
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=1.2.0` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, `color` (quoted `#RRGGBB`), and `cells` fields. For example, `zone_1: {name: Dining table, color: '#528bff'}`. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=1.2.1` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, `color` (quoted `#RRGGBB`), and `cells` fields. For example, `zone_1: {name: Dining table, color: '#528bff'}`. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 
