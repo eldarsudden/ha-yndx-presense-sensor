@@ -307,6 +307,7 @@ function addScale(frame, map, scale) {
 const DISPLAY_MODES = ["auto", "compact", "full"];
 const COMPACT_STYLES = `
   .zone-list { display: none; }
+  .map-frame { max-width: none; margin-inline: 0; }
   .map-zone-name, .occupied-outline { display: block; }
   .area[data-state="on"] {
     border-color: var(--occupied-outline-color);
