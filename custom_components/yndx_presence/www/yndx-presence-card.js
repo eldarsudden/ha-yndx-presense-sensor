@@ -2,6 +2,64 @@
 const TAG = "yndx-presence-card";
 const EDITOR_TAG = "yndx-presence-editor";
 const GRID_SIZE = 20;
+const SENSOR_WALLS = ["top", "right", "bottom", "left"];
+
+function sensorWall(value = "top") {
+  if (!SENSOR_WALLS.includes(value)) throw new Error("sensor_wall must be top, right, bottom or left");
+  return value;
+}
+
+// Coordinates are always stored in the native sensor frame (radar at the top).
+// Rotate only the display, and invert that rotation before storing a drawn cell.
+function orientPoint([x, y], wall, limit = 100) {
+  switch (wall) {
+    case "right": return [limit - y, x];
+    case "bottom": return [limit - x, limit - y];
+    case "left": return [y, limit - x];
+    default: return [x, y];
+  }
+}
+
+function inverseWall(wall) {
+  return wall === "right" ? "left" : wall === "left" ? "right" : wall;
+}
+
+function orientCell(cell, wall, size = GRID_SIZE) {
+  const [x, y] = orientPoint([cell % size, Math.floor(cell / size)], wall, size - 1);
+  return y * size + x;
+}
+
+function orientRect([left, top, right, bottom], wall) {
+  const a = orientPoint([left, top], wall), b = orientPoint([right, bottom], wall);
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+}
+
+function orientZone(zone, wall) {
+  if (wall === "top") return zone;
+  const oriented = { ...zone };
+  if (zone.points) oriented.points = zone.points.map(point => orientPoint(point, wall));
+  if (zone.rects) oriented.rects = zone.rects.map(rect => orientRect(rect, wall));
+  if (zone.cells) oriented.cells = zone.cells.map(cell => orientCell(cell, wall));
+  if (zone.rect) {
+    const { x, y, width, height } = zone.rect;
+    const [l, t, r, b] = orientRect([x, y, x + width, y + height], wall);
+    oriented.rect = { x: l, y: t, width: r - l, height: b - t };
+  }
+  return oriented;
+}
+
+function orientGeometry(geometry, wall) {
+  if (!geometry || wall === "top") return geometry;
+  const scale = geometry.scale && { ...geometry.scale };
+  if (scale?.radar) scale.radar = orientPoint(scale.radar, wall);
+  if (scale && (wall === "left" || wall === "right")) [scale.cell_x, scale.cell_y] = [scale.cell_y, scale.cell_x];
+  return { ...geometry, scale,
+    boundary: geometry.boundary?.map(point => orientPoint(point, wall)),
+    zones: geometry.zones?.map(zone => ({ ...zone, ...(zone.points ? { points: zone.points.map(point => orientPoint(point, wall)) } : {}),
+      ...(zone.rects ? { rects: zone.rects.map(rect => orientRect(rect, wall)) } : {}),
+    })),
+  };
+}
 const CELL_SIZE = 100 / GRID_SIZE;
 const RECT_KEYS = ["x", "y", "width", "height"];
 const ZONE_KEYS = ["zone_1", "zone_2", "zone_3", "zone_4", "zone_5"];
@@ -288,14 +346,19 @@ function addCoverage(grid, boundary) {
   grid.append(polygonArea(boundary, undefined, undefined, "map-boundary"), polygonOutline(boundary));
 }
 
-function addScale(frame, map, scale) {
+function addScale(frame, map, scale, wall = "top") {
+  frame.dataset.sensorWall = wall;
   if (!scale?.depth_m) return;
   const ruler = create("div", "depth-ruler");
   ruler.setAttribute("aria-hidden", "true");
   const step = Math.max(1, Math.ceil(scale.depth_m / 9));
   for (let distance = step; distance <= scale.depth_m; distance += step) {
     const tick = create("span", "", `${distance} m`);
-    tick.style.top = `${100 * distance / scale.depth_m}%`;
+    const at = 100 * distance / scale.depth_m;
+    if (wall === "right" || wall === "left") {
+      tick.style.left = `${wall === "right" ? 100 - at : at}%`;
+      if (at === 100) tick.dataset.edge = wall === "right" ? "start" : "end";
+    } else tick.style.top = `${wall === "bottom" ? 100 - at : at}%`;
     ruler.append(tick);
   }
   frame.append(ruler);
@@ -380,6 +443,16 @@ const STYLES = `
   .depth-ruler { width: 40px; position: relative; flex: 0 0 40px;
     color: var(--secondary-text-color); font-size: .78rem; }
   .depth-ruler span { position: absolute; right: 7px; transform: translateY(-55%); white-space: nowrap; }
+  .map-frame[data-sensor-wall="bottom"] { flex-direction: row-reverse; }
+  .map-frame[data-sensor-wall="bottom"] .depth-ruler span { right: auto; left: 7px; }
+  .map-frame[data-sensor-wall="right"], .map-frame[data-sensor-wall="left"] { flex-direction: column; }
+  .map-frame[data-sensor-wall="left"] { flex-direction: column-reverse; }
+  .map-frame:is([data-sensor-wall="right"], [data-sensor-wall="left"]) .depth-ruler { width: auto; flex: 0 0 23px; }
+  .map-frame:is([data-sensor-wall="right"], [data-sensor-wall="left"]) .depth-ruler span {
+    right: auto; top: 0; transform: translateX(-50%); }
+  .map-frame[data-sensor-wall="left"] .depth-ruler span { top: 7px; }
+  .map-frame:is([data-sensor-wall="right"], [data-sensor-wall="left"]) .depth-ruler span[data-edge="end"] { transform: translateX(-100%); }
+  .map-frame:is([data-sensor-wall="right"], [data-sensor-wall="left"]) .depth-ruler span[data-edge="start"] { transform: none; }
   .map {
     position: relative; aspect-ratio: 4 / 3; margin-top: 16px; overflow: hidden;
     border: 1px solid var(--divider-color); border-radius: 12px;
@@ -613,7 +686,7 @@ class RadarZoneEditor {
     this.refreshNames();
     this.grid.tabIndex = slot.editable ? 0 : -1;
     this.grid.dir = "ltr";
-    const { boundary, scale, zones } = this.data.map;
+    const { boundary, scale, zones } = orientGeometry(this.data.map, this.owner.config.sensor_wall);
     addCoverage(this.grid, boundary);
     for (const zone of zones) {
       if (zone.points?.length && zone.endpoint) this.grid.append(polygonArea(zone.points, zoneColor(this.owner.config.zones[zone.endpoint - 2], zone.endpoint - 2)));
@@ -666,7 +739,8 @@ class RadarZoneEditor {
     for (const [i, slot] of this.data.slots.entries()) {
       if (i !== this.index) for (const cell of slot.cells) colors.set(cell, zoneColor(this.owner.config.zones[i], i));
     }
-    this.tiles.forEach((tile, cell) => {
+    this.tiles.forEach((tile, visualCell) => {
+      const cell = orientCell(visualCell, inverseWall(this.owner.config.sensor_wall), 16);
       const selected = this.cells.has(cell);
       tile.classList.toggle("painted", selected || colors.has(cell));
       tile.style.backgroundColor = selected ? zoneColor(this.owner.config.zones[this.index], this.index) : colors.get(cell) || "";
@@ -691,7 +765,8 @@ class RadarZoneEditor {
       const rect = grid.getBoundingClientRect();
       const x = Math.floor((event.clientX - rect.left) * 16 / rect.width);
       const y = Math.floor((event.clientY - rect.top) * 16 / rect.height);
-      return x >= 0 && x < 16 && y >= 0 && y < 16 ? [x, y] : null;
+      return x >= 0 && x < 16 && y >= 0 && y < 16
+        ? orientPoint([x, y], inverseWall(this.owner.config.sensor_wall), 15) : null;
     };
     const draw = (event) => {
       const p = point(event);
@@ -723,14 +798,16 @@ class RadarZoneEditor {
       if (this.stroke?.id === e.pointerId) this.stroke = null;
     };
     grid.onkeydown = (e) => {
-      const x = this.cursor % 16;
+      const wall = this.owner.config.sensor_wall;
+      const visualCell = orientCell(this.cursor, wall, 16);
+      const x = visualCell % 16;
       const delta = {ArrowUp: -16, ArrowDown: 16, ArrowLeft: x ? -1 : 0, ArrowRight: x < 15 ? 1 : 0};
       if (e.key === " " || e.key === "Enter") {
         this.remember();
         if (!this.cells.delete(this.cursor)) this.cells.add(this.cursor);
       } else if (Object.hasOwn(delta, e.key)) {
-        const next = this.cursor + delta[e.key];
-        if (next >= 0 && next < 256) this.cursor = next;
+        const next = visualCell + delta[e.key];
+        if (next >= 0 && next < 256) this.cursor = orientCell(next, inverseWall(wall), 16);
       } else return;
       e.preventDefault();
       this.changed();
@@ -878,6 +955,7 @@ class YndxPresenceCard extends MatterDeviceElement {
   paintTracking() {
     if (!this.trackingLayer) return;
     const markers = (this.trackedTargets ?? []).map(({ x, y }) => {
+      [x, y] = orientPoint([x, y], this.config?.sensor_wall);
       const marker = create("span", "live-target");
       marker.style.left = `${x}%`;
       marker.style.top = `${y}%`;
@@ -963,7 +1041,7 @@ class YndxPresenceCard extends MatterDeviceElement {
     const mode = config.display_mode ?? "auto";
     if (!DISPLAY_MODES.includes(mode)) throw new Error("display_mode must be auto, compact or full");
     this.card.dataset.displayMode = mode;
-    this.config = { ...config, zones: config.device ? layout : normalized };
+    this.config = { ...config, sensor_wall: sensorWall(config.sensor_wall), zones: config.device ? layout : normalized };
     this.renderKey = undefined;
     this.refreshDeviceBinding();
     this.refreshRadarMap();
@@ -1010,7 +1088,8 @@ class YndxPresenceCard extends MatterDeviceElement {
     const binding = config.device && this.bindingDevice === config.device ? this.binding : undefined;
     const room = config.device ? binding?.entity : config.entity;
     const illuminance = config.device ? binding?.illuminance : config.illuminance;
-    const geometry = config.device ? this.radarMap : undefined;
+    const wall = config.sensor_wall;
+    const geometry = config.device ? orientGeometry(this.radarMap, wall) : undefined;
     const importedByEndpoint = new Map((geometry?.zones ?? []).filter(({ endpoint }) => endpoint)
       .map((zone) => [zone.endpoint, zone]));
     const emptyEndpoints = geometry?.empty_endpoints;
@@ -1021,6 +1100,7 @@ class YndxPresenceCard extends MatterDeviceElement {
             (emptyEndpoints ? !emptyEndpoints.includes(zone.index + 2)
               : !geometry || importedByEndpoint.has(zone.index + 2))))
       : config.zones;
+    const displayZones = zones.map(zone => orientZone(zone, wall));
     const names = zones.map((zone) => this.zoneLabel(zone.index, zone.name, zone.entity) ||
       labels.zone + " " + (zone.index + 1));
     const light = home.states[illuminance];
@@ -1059,7 +1139,7 @@ class YndxPresenceCard extends MatterDeviceElement {
     map.setAttribute("role", "group");
     map.setAttribute("aria-label", labels.map);
     const list = create("ul", "zone-list");
-    addScale(frame, map, geometry?.scale);
+    addScale(frame, map, geometry?.scale, wall);
     const plot = create("div", "map-plot");
     plot.append(map);
     frame.append(plot);
@@ -1084,7 +1164,7 @@ class YndxPresenceCard extends MatterDeviceElement {
       }
     }
 
-    for (const [i, zone] of zones.entries()) {
+    for (const [i, zone] of displayZones.entries()) {
       const imported = importedByEndpoint.get(zone.index + 2);
       const state = imported?.enabled === false ? "unavailable" : stateOf(home, zone.entity);
       const name = names[i];
@@ -1243,6 +1323,9 @@ class YndxPresenceEditor extends MatterDeviceElement {
     this.titleField = create("input");
     this.displayMode = create("select");
     this.modeField = labeledInput("Card layout", this.displayMode);
+    this.sensorWall = create("select");
+    this.wallField = labeledInput("Sensor wall", this.sensorWall);
+    this.sensorWall.addEventListener("change", () => this.update({ ...this.config, sensor_wall: this.sensorWall.value }));
     this.setModeLanguage("en");
     this.displayMode.addEventListener("change", () =>
       this.update({ ...this.config, display_mode: this.displayMode.value }));
@@ -1279,7 +1362,7 @@ class YndxPresenceEditor extends MatterDeviceElement {
     });
     this.undoButton = this.button("Undo drawing", () => this.undoDrawing());
     const fields = create("div", "fields");
-    fields.append(labeledInput("YNDX-00525 device", this.device), labeledInput("Card title", this.titleField), this.modeField);
+    fields.append(labeledInput("YNDX-00525 device", this.device), labeledInput("Card title", this.titleField), this.modeField, this.wallField);
     this.aliceOption = labeledInput("Use Home with Alice map", this.aliceMap);
     this.aliceOption.className = "checkbox";
     const zoneFields = create("div", "fields");
@@ -1334,6 +1417,10 @@ class YndxPresenceEditor extends MatterDeviceElement {
     if (this.modeRussian === ru) return;
     this.modeRussian = ru;
     this.modeField.firstChild.textContent = ru ? "Вид карточки" : "Card layout";
+    this.wallField.firstChild.textContent = ru ? "Стена датчика" : "Sensor wall";
+    const walls = ru ? ["Сверху", "Справа", "Снизу", "Слева"] : ["Top", "Right", "Bottom", "Left"];
+    this.sensorWall.replaceChildren(...SENSOR_WALLS.map((wall, i) => new Option(walls[i], wall)));
+    this.sensorWall.value = this.config?.sensor_wall ?? "top";
     if (this.zoneColorField) {
       this.zoneColorField.firstChild.textContent = ru ? "Цвет зоны" : "Zone color";
       this.resetColorButton.textContent = ru ? "Цвет по умолчанию" : "Default color";
@@ -1412,6 +1499,7 @@ class YndxPresenceEditor extends MatterDeviceElement {
     this.aliceOption.hidden = this.drawing.hidden;
     this.aliceMap.checked = this.config.use_alice_map === true;
     this.displayMode.value = this.config.display_mode ?? "auto";
+    this.sensorWall.value = this.config.sensor_wall ?? "top";
     this.titleField.value = this.config.title || "";
     if (this.drawing.hidden) return;
     const layout = this.cellSets();
@@ -1428,11 +1516,12 @@ class YndxPresenceEditor extends MatterDeviceElement {
 
   draw(layout = this.cellSets()) {
     const nodes = [];
+    const wall = this.config.sensor_wall ?? "top";
     for (const [index, cells] of layout.entries()) {
-      for (const cell of cells) nodes.push(createMapCell(cell, index, index === this.selectedZone ? "selected" : "off",
+      for (const cell of cells) nodes.push(createMapCell(orientCell(cell, wall), index, index === this.selectedZone ? "selected" : "off",
         zoneColor(this.config[ZONE_KEYS[index]], index)));
     }
-    const cursor = createMapCell(this.cursor, this.selectedZone, "");
+    const cursor = createMapCell(orientCell(this.cursor, wall), this.selectedZone, "");
     cursor.className = "cursor";
     this.map.replaceChildren(...nodes, cursor);
   }
@@ -1444,8 +1533,9 @@ class YndxPresenceEditor extends MatterDeviceElement {
   cellAt(event) {
     const bounds = this.map.getBoundingClientRect();
     const index = (fraction) => Math.min(GRID_SIZE - 1, Math.max(0, Math.floor(fraction * GRID_SIZE)));
-    return index((event.clientY - bounds.top) / bounds.height) * GRID_SIZE +
+    const visualCell = index((event.clientY - bounds.top) / bounds.height) * GRID_SIZE +
       index((event.clientX - bounds.left) / bounds.width);
+    return orientCell(visualCell, inverseWall(this.config.sensor_wall));
   }
 
   startStroke(event) {
@@ -1490,12 +1580,14 @@ class YndxPresenceEditor extends MatterDeviceElement {
   }
 
   onKey(event) {
-    const { x, y } = positionFor(this.cursor);
+    const wall = this.config.sensor_wall;
+    const visualCell = orientCell(this.cursor, wall);
+    const { x, y } = positionFor(visualCell);
     const move = { ArrowLeft: x > 0 ? -1 : 0, ArrowRight: x < 100 - CELL_SIZE ? 1 : 0,
       ArrowUp: y > 0 ? -GRID_SIZE : 0, ArrowDown: y < 100 - CELL_SIZE ? GRID_SIZE : 0 };
     if (Object.hasOwn(move, event.key)) {
       event.preventDefault();
-      this.cursor += move[event.key];
+      this.cursor = orientCell(visualCell + move[event.key], inverseWall(wall));
       this.draw();
     } else if (event.key === " ") {
       event.preventDefault();
