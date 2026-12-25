@@ -30,3 +30,12 @@ test("missing and renamed Areas do not require manual configuration", () => {
   assert.equal(run({devices,areas:{k:{name:"Dining"}}})[0].title,"Dining");
   assert.deepEqual(run({}),[]);
 });
+
+
+test("available height accounts for panel position and ignores scrolling", () => {
+  const usable = (height, host, grid) => vm.runInContext(`panelUsableHeight(${height},${host},${grid})`, ctx);
+  assert.equal(usable(690, 0, 185), 505);
+  assert.equal(usable(690, -300, -115), 505);
+  assert.equal(usable(690, 60, 245), 445);
+  assert.equal(usable(200, 0, 300), 0);
+});

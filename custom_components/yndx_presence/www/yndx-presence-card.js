@@ -436,7 +436,10 @@ const STYLES = `
   .radar-heading > div:first-child { flex: 1 1 120px; overflow-wrap: anywhere; }
   .radar-heading > button { margin-inline-start: auto; }
   .edit-zones { flex-shrink: 0; padding: 5px 0; background: none; border: 0; color: var(--primary-color); }
-  ha-card[data-display-mode="compact"] { ${COMPACT_STYLES} }
+  ha-card[data-display-mode="compact"] {
+    box-sizing: border-box; max-width: 420px; margin-inline: auto; padding: 12px;
+    ${COMPACT_STYLES}
+  }
   ha-card[data-display-mode="auto"] {
     @container (max-width: 375px) { ${COMPACT_STYLES} }
   }
@@ -1696,6 +1699,11 @@ function panelRadars(hass, locale = "en") {
     compare(a.deviceName, b.deviceName) || compare(a.id, b.id));
 }
 
+function panelUsableHeight(viewportHeight, hostTop, gridTop) {
+  const initialGridTop = gridTop - Math.min(0, hostTop);
+  return Math.max(0, Math.floor(viewportHeight - Math.max(0, initialGridTop)));
+}
+
 const PANEL_STYLES = `
   :host { display: block; min-height: 100%; color: var(--primary-text-color); background: var(--primary-background-color); }
   * { box-sizing: border-box; }
@@ -1721,6 +1729,16 @@ const PANEL_STYLES = `
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
     align-items: start; gap: 16px; }
   .grid > * { min-width: 0; width: 100%; max-width: 550px; }
+  /* A square map should use width only while its card also fits vertically. */
+  :host([data-panel-mode="compact"]) .grid > * {
+    max-width: clamp(280px, calc(var(--panel-usable-height, 100dvh) - 80px), 420px);
+  }
+  @media (min-width: 601px) and (max-height: 850px) {
+    :host([data-panel-mode="compact"]) main { padding-block: 12px; }
+    :host([data-panel-mode="compact"]) .heading h2 { margin-bottom: 4px; font-size: 1.4rem; }
+    :host([data-panel-mode="compact"]) .count { padding: 6px 12px; }
+    :host([data-panel-mode="compact"]) .controls { margin-block: 10px; }
+  }
   .empty { color: var(--secondary-text-color); border: 1px dashed var(--divider-color); border-radius: 10px; padding: 24px; }
   button:focus-visible, select:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   @media (max-width: 600px) {
@@ -1738,6 +1756,7 @@ class YndxPresencePanel extends HTMLElement {
     this.cards = new Map();
     this.selectedArea = undefined;
     this.mode = "compact";
+    this.fitCards = this.fitCards.bind(this);
     const style = create("style", "", PANEL_STYLES);
     const header = create("header", "app-bar");
     this.menuButton = create("button", "menu", "☰");
@@ -1782,10 +1801,38 @@ class YndxPresencePanel extends HTMLElement {
 
   connectedCallback() {
     this.render();
+    // Observe the actual header and filters: their height changes when filters
+    // wrap, the locale changes, or the Home Assistant sidebar is opened.
+    this.fitObserver = new ResizeObserver(this.fitCards);
+    for (const selector of [".app-bar", ".heading", ".controls"]) {
+      this.fitObserver.observe(this.shadowRoot.querySelector(selector));
+    }
+    window.addEventListener("resize", this.fitCards);
+    this.fitCards();
+  }
+
+  disconnectedCallback() {
+    this.fitObserver?.disconnect();
+    this.fitObserver = undefined;
+    window.removeEventListener("resize", this.fitCards);
+  }
+
+  fitCards() {
+    if (!this.isConnected) return;
+    // Ignore scrolling when deriving the initial first-row position, so the
+    // cards do not change size when a user scrolls to additional sensors.
+    const hostTop = this.getBoundingClientRect().top;
+    const gridTop = this.grid.getBoundingClientRect().top;
+    const usable = panelUsableHeight(window.innerHeight, hostTop, gridTop);
+    const value = `${usable}px`;
+    if (this.grid.style.getPropertyValue("--panel-usable-height") !== value) {
+      this.grid.style.setProperty("--panel-usable-height", value);
+    }
   }
 
   render() {
     if (!this.home) return;
+    this.dataset.panelMode = this.mode;
     const locale = this.home.language?.split(/[-_]/)[0] === "ru" ? "ru" : "en";
     const t = PANEL_TEXT[locale];
     if (this.locale !== locale) {
@@ -1851,6 +1898,7 @@ class YndxPresencePanel extends HTMLElement {
     this.empty.textContent = !allowed ? t.restricted : this.home.devices ? t.empty : t.loading;
     this.filters.hidden = !allowed || radars.length === 0;
     this.modeLabel.hidden = !allowed || radars.length === 0;
+    this.fitCards();
   }
 }
 

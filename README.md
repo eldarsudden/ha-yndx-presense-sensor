@@ -40,7 +40,7 @@ The header uses the custom card title, then the Home Assistant area, then the de
 
 After installing or updating the integration, restart Home Assistant. Administrators will see **Yandex Presense Sensor** in the sidebar (also available at `/yndx-presence-sensor`). No dashboard configuration is required. All enabled Matter devices with model **YNDX-00525** are discovered automatically. The device's assigned Home Assistant Area is used as its title and as an area filter; if no Area is assigned, its device name is shown. Multiple sensors in the same Area stay separate and include their device names.
 
-The panel reuses the dashboard card's live occupancy, illuminance, radar maps, tracking controls and physical zone editor. Choose Compact, Full or Automatic layout; Compact is the default. The panel uses the automatic device-based card configuration and standard palette rather than reading or changing existing dashboard-specific colors, names or layout overrides. Existing Lovelace cards and local Matter pairing are unchanged.
+The panel reuses the dashboard card's live occupancy, illuminance, radar maps, tracking controls and physical zone editor. Choose Compact, Full or Automatic layout; Compact is the default. Compact cards are capped at 420 px wide and the panel also adapts their width to the available viewport height, preserving square maps without scaling text or controls. The panel uses the automatic device-based card configuration and standard palette rather than reading or changing existing dashboard-specific colors, names or layout overrides. Existing Lovelace cards and local Matter pairing are unchanged.
 
 ## Edit zones on the radar
 
