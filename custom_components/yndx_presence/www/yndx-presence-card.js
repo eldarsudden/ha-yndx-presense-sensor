@@ -371,6 +371,18 @@ const DISPLAY_MODES = ["auto", "compact", "full"];
 const COMPACT_STYLES = `
   .zone-list { display: none; }
   .map-frame { max-width: none; margin-inline: 0; }
+  .radar-edit header { gap: 6px; align-items: center; }
+  .radar-edit .radar-tools { gap: 5px; margin-block: 6px; }
+  .radar-edit .radar-tools:has(.summary) .summary { flex-basis: auto; }
+  .radar-edit .radar-tools:has(.summary) button { flex: 0 1 auto; }
+  .radar-edit .tracking-control { font-size: .84rem; padding: 5px 8px; }
+  .radar-edit .radar-tools select { padding: 6px; }
+  .radar-edit .tracking-status { min-height: 0; margin-top: 4px; font-size: .82rem; }
+  /* Leave room for the editor's controls and status below its square grid. */
+  .radar-edit .radar-grid {
+    width: 100%; margin-inline: auto;
+    max-width: clamp(192px, calc(var(--panel-usable-height, 100dvh) - var(--editor-overhead, 260px) - 18px), 320px);
+  }
   .map-zone-name, .occupied-outline { display: block; }
   .area[data-state="on"] {
     border-color: var(--occupied-outline-color);
@@ -587,6 +599,30 @@ class RadarZoneEditor {
     this.cells = new Set();
     this.root = create("section", "radar-edit");
     owner.card.replaceChildren(this.root);
+    this.observeSize();
+  }
+
+  observeSize() {
+    if (this.sizeObserver || !this.root.isConnected) return;
+    this.sizeObserver = new ResizeObserver(() => this.fitGrid());
+    this.sizeObserver.observe(this.root);
+    this.fitGrid();
+  }
+
+  stopObservingSize() {
+    this.sizeObserver?.disconnect();
+    this.sizeObserver = undefined;
+  }
+
+  fitGrid() {
+    if (!this.grid?.isConnected || !this.root.isConnected) return;
+    // Measure the chrome, not the content grid. This remains stable while the
+    // grid itself resizes and allows updated messages/toolbar wrapping to fit.
+    const overhead = Math.ceil(this.owner.card.getBoundingClientRect().height - this.grid.getBoundingClientRect().height);
+    const value = `${Math.max(0, overhead)}px`;
+    if (this.root.style.getPropertyValue("--editor-overhead") !== value) {
+      this.root.style.setProperty("--editor-overhead", value);
+    }
   }
 
   get slot() { return this.data?.slots[this.index]; }
@@ -724,6 +760,7 @@ class RadarZoneEditor {
     }
     this.root.append(this.info);
     this.paint();
+    this.fitGrid();
   }
 
   paint() {
@@ -911,10 +948,12 @@ class YndxPresenceCard extends MatterDeviceElement {
   connectedCallback() {
     this.refreshRadarMap();
     this.scheduleTracking();
+    this.zoneEditor?.observeSize();
   }
 
   disconnectedCallback() {
     this.resetTracking();
+    this.zoneEditor?.stopObservingSize();
   }
 
   resetTracking() {
@@ -1038,6 +1077,7 @@ class YndxPresenceCard extends MatterDeviceElement {
     if (new Set(entities).size !== entities.length) throw new Error("Use a different entity for each zone");
     const layout = ZONE_KEYS.map((key, index) => zoneLayout(config[key], index));
     if (config.device !== this.config?.device) {
+      this.zoneEditor?.stopObservingSize();
       this.zoneEditor = undefined;
       this.resetTracking();
     }
@@ -1066,6 +1106,7 @@ class YndxPresenceCard extends MatterDeviceElement {
   }
 
   closeZones() {
+    this.zoneEditor?.stopObservingSize();
     this.zoneEditor = undefined;
     this.renderKey = undefined;
     this.mapLastRead = 0;
