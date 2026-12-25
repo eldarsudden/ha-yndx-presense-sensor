@@ -319,7 +319,7 @@ const COMPACT_STYLES = `
   .radar-heading { gap: 8px; }
     .radar-heading > div:first-child { flex-basis: 100px; }
     .radar-heading > button { font-size: .84rem; padding-inline: 8px; }
-    .radar-status .header-actions { flex-direction: column; align-items: flex-end; }
+    .radar-status .header-actions { flex-wrap: nowrap; flex-shrink: 0; align-items: center; gap: 12px; white-space: nowrap; }
     .radar-status .device-link, .radar-status .edit-zones { padding-block: 4px; }
     .room-prefix, .radar-status .wide-status { display: none; }
     .radar-status .compact-status { display: inline; }
