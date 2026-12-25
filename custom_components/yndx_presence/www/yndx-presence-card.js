@@ -1559,3 +1559,206 @@ if (!customElements.get(TAG)) {
     documentationURL: "https://github.com/eldarsudden/ha-yndx-presense-sensor#setup",
   });
 }
+
+// The management panel reuses the same card and Matter WebSocket API. It does
+// not read or modify Lovelace dashboards, and discovers devices from HA.
+const PANEL_TAG = "yndx-presence-panel";
+const PANEL_TEXT = {
+  en: {
+    heading: "Presence maps", description: "All YNDX-00525 Matter sensors in one place.",
+    all: "All sensors", noArea: "No area", loading: "Loading devices...",
+    empty: "No YNDX-00525 Matter sensors found. Pair a sensor in Home Assistant first.",
+    count: (n) => `${n} sensor${n === 1 ? "" : "s"}`, mode: "Card layout",
+    modes: ["Automatic", "Compact", "Full"], openMenu: "Open menu", filter: "Area",
+    restricted: "Administrator access is required.",
+  },
+  ru: {
+    heading: "\u041a\u0430\u0440\u0442\u044b \u043f\u0440\u0438\u0441\u0443\u0442\u0441\u0442\u0432\u0438\u044f",
+    description: "\u0412\u0441\u0435 \u0434\u0430\u0442\u0447\u0438\u043a\u0438 Matter YNDX-00525 \u0432 \u043e\u0434\u043d\u043e\u043c \u043c\u0435\u0441\u0442\u0435.",
+    all: "\u0412\u0441\u0435 \u0434\u0430\u0442\u0447\u0438\u043a\u0438", noArea: "\u0411\u0435\u0437 \u043a\u043e\u043c\u043d\u0430\u0442\u044b", loading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432...",
+    empty: "\u0414\u0430\u0442\u0447\u0438\u043a\u0438 YNDX-00525 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u044b. \u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0434\u043e\u0431\u0430\u0432\u044c\u0442\u0435 \u0438\u0445 \u0447\u0435\u0440\u0435\u0437 Matter.",
+    count: (n) => `\u0414\u0430\u0442\u0447\u0438\u043a\u0438: ${n}`, mode: "\u0412\u0438\u0434 \u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0438",
+    modes: ["\u0410\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0438", "\u041a\u043e\u043c\u043f\u0430\u043a\u0442\u043d\u044b\u0439", "\u041f\u043e\u043b\u043d\u044b\u0439"],
+    openMenu: "\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u043c\u0435\u043d\u044e", filter: "\u041a\u043e\u043c\u043d\u0430\u0442\u0430",
+    restricted: "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0434\u043e\u0441\u0442\u0443\u043f \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0430.",
+  },
+};
+
+function panelRadars(hass, locale = "en") {
+  const radars = matterDevices(hass).map((device) => ({
+    id: device.id,
+    areaId: device.area_id ?? null,
+    areaName: hass.areas?.[device.area_id]?.name ?? "",
+    deviceName: device.name_by_user || device.name || device.model,
+  }));
+  const counts = new Map();
+  for (const radar of radars) counts.set(radar.areaId, (counts.get(radar.areaId) ?? 0) + 1);
+  for (const radar of radars) {
+    radar.title = radar.areaName
+      ? counts.get(radar.areaId) > 1 ? `${radar.areaName} · ${radar.deviceName}` : radar.areaName
+      : radar.deviceName;
+  }
+  const compare = (a, b) => a.localeCompare(b, locale);
+  return radars.sort((a, b) => compare(a.areaName || a.deviceName, b.areaName || b.deviceName) ||
+    compare(a.deviceName, b.deviceName) || compare(a.id, b.id));
+}
+
+const PANEL_STYLES = `
+  :host { display: block; min-height: 100%; color: var(--primary-text-color); background: var(--primary-background-color); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  .app-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 12px;
+    min-height: var(--header-height, 64px); padding: 8px 24px; background: var(--app-header-background-color, var(--card-background-color));
+    color: var(--app-header-text-color, var(--primary-text-color)); border-bottom: 1px solid var(--divider-color); }
+  .app-bar h1 { margin: 0; font-size: 1.2rem; font-weight: 500; }
+  .menu { background: none; border: 0; color: inherit; font: inherit; font-size: 24px; padding: 4px 8px; cursor: pointer; }
+  main { padding: 24px; max-width: 1280px; margin: auto; }
+  .heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .heading h2 { margin: 0 0 8px; font-size: 1.6rem; font-weight: 600; }
+  .heading p { margin: 0; color: var(--secondary-text-color); }
+  .count { background: var(--card-background-color); padding: 10px 14px; border: 1px solid var(--divider-color); border-radius: 8px; white-space: nowrap; }
+  .controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 18px 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 200px; border-bottom: 1px solid var(--divider-color); }
+  .filters button { font: inherit; color: var(--secondary-text-color); border: 0; background: transparent;
+    border-bottom: 2px solid transparent; padding: 10px 12px; cursor: pointer; overflow-wrap: anywhere; }
+  .filters button[aria-pressed="true"] { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
+  .mode { display: flex; align-items: center; gap: 8px; color: var(--secondary-text-color); font-size: .9rem; }
+  .mode select { font: inherit; color: var(--primary-text-color); background: var(--card-background-color);
+    border: 1px solid var(--divider-color); padding: 8px; border-radius: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    align-items: start; gap: 16px; }
+  .grid > * { min-width: 0; width: 100%; max-width: 550px; }
+  .empty { color: var(--secondary-text-color); border: 1px dashed var(--divider-color); border-radius: 10px; padding: 24px; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  @media (max-width: 600px) {
+    .app-bar { padding-inline: 8px 16px; }
+    main { padding: 14px; }
+    .heading h2 { font-size: 1.3rem; }
+    .filters button { padding: 9px 10px; }
+  }
+`;
+
+class YndxPresencePanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.cards = new Map();
+    this.selectedArea = undefined;
+    this.mode = "compact";
+    const style = create("style", "", PANEL_STYLES);
+    const header = create("header", "app-bar");
+    this.menuButton = create("button", "menu", "☰");
+    this.menuButton.type = "button";
+    this.menuButton.hidden = true;
+    this.menuButton.onclick = () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+    header.append(this.menuButton, create("h1", "", "Yandex Presense Sensor"));
+    const main = create("main");
+    const heading = create("div", "heading");
+    const title = create("div");
+    this.headingTitle = create("h2");
+    this.description = create("p");
+    title.append(this.headingTitle, this.description);
+    this.count = create("span", "count");
+    heading.append(title, this.count);
+    const controls = create("div", "controls");
+    this.filters = create("nav", "filters");
+    this.modePicker = create("select");
+    this.modeLabel = labeledInput("", this.modePicker);
+    this.modeLabel.className = "mode";
+    this.modePicker.onchange = () => {
+      if (!DISPLAY_MODES.includes(this.modePicker.value)) return;
+      this.mode = this.modePicker.value;
+      this.render();
+    };
+    controls.append(this.filters, this.modeLabel);
+    this.grid = create("div", "grid");
+    this.empty = create("p", "empty");
+    this.empty.setAttribute("role", "status");
+    main.append(heading, controls, this.empty, this.grid);
+    this.shadowRoot.append(style, header, main);
+  }
+
+  set narrow(value) {
+    this.menuButton.hidden = !value;
+  }
+
+  set hass(value) {
+    this.home = value;
+    this.render();
+  }
+
+  connectedCallback() {
+    this.render();
+  }
+
+  render() {
+    if (!this.home) return;
+    const locale = this.home.language?.split(/[-_]/)[0] === "ru" ? "ru" : "en";
+    const t = PANEL_TEXT[locale];
+    if (this.locale !== locale) {
+      this.locale = locale;
+      this.headingTitle.textContent = t.heading;
+      this.description.textContent = t.description;
+      this.menuButton.setAttribute("aria-label", t.openMenu);
+      this.filters.setAttribute("aria-label", t.filter);
+      this.modeLabel.firstChild.textContent = t.mode;
+      this.modePicker.replaceChildren(...DISPLAY_MODES.map((mode, i) => new Option(t.modes[i], mode)));
+      this.modePicker.value = this.mode;
+    }
+
+    // Existing server-side entity permission checks still govern all radar reads/writes.
+    const allowed = this.home.user?.is_admin === true;
+    const radars = allowed ? panelRadars(this.home, locale) : [];
+    this.count.textContent = t.count(radars.length);
+    const groups = new Map();
+    for (const radar of radars) groups.set(radar.areaId, radar.areaName || t.noArea);
+    if (this.selectedArea !== undefined && !groups.has(this.selectedArea)) this.selectedArea = undefined;
+    const filters = [[undefined, t.all], ...groups.entries()];
+    const filterKey = JSON.stringify([locale, filters, this.selectedArea === undefined ? "all" : this.selectedArea]);
+    if (this.filterKey !== filterKey) {
+      this.filterKey = filterKey;
+      this.filters.replaceChildren(...filters.map(([id, label]) => {
+        const button = create("button", "", label);
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(this.selectedArea === id));
+        button.onclick = () => { this.selectedArea = id; this.render(); };
+        return button;
+      }));
+    }
+    const ids = new Set(radars.map(radar => radar.id));
+    for (const [id, card] of this.cards) {
+      if (!ids.has(id)) { card.remove(); this.cards.delete(id); }
+    }
+
+    const visible = radars.filter(radar => this.selectedArea === undefined || radar.areaId === this.selectedArea);
+    const visibleIds = new Set(visible.map(radar => radar.id));
+    for (const [id, card] of this.cards) {
+      if (!visibleIds.has(id) && card.parentNode === this.grid) card.remove();
+    }
+    for (const [index, radar] of visible.entries()) {
+      let card = this.cards.get(radar.id);
+      if (!card) {
+        card = create(TAG);
+        this.cards.set(radar.id, card);
+      }
+      const config = { device: radar.id, title: radar.title, display_mode: this.mode };
+      const key = JSON.stringify(config);
+      if (card.panelConfigKey !== key) {
+        card.panelConfigKey = key;
+        card.setConfig(config);
+      }
+      card.hass = this.home;
+      // Do not tear down cards on every hass state update: preserve tracking
+      // timers and in-progress zone edits, and only reorder when necessary.
+      if (this.grid.children[index] !== card) {
+        this.grid.insertBefore(card, this.grid.children[index] ?? null);
+      }
+    }
+    this.empty.hidden = visible.length > 0;
+    this.empty.textContent = !allowed ? t.restricted : this.home.devices ? t.empty : t.loading;
+    this.filters.hidden = !allowed || radars.length === 0;
+    this.modeLabel.hidden = !allowed || radars.length === 0;
+  }
+}
+
+if (!customElements.get(PANEL_TAG)) customElements.define(PANEL_TAG, YndxPresencePanel);

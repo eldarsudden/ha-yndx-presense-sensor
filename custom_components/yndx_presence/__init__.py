@@ -17,6 +17,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.loader import async_get_integration
 
 from .alice import websocket_alice_map
+from .panel import async_setup_panel, remove_panel
 from .protocol import ZONE_PATHS, is_yndx_00525, radar_snapshot
 from .tracking import stop_all_tracking, websocket_live_targets, websocket_set_tracking
 from .zones import websocket_zones
@@ -52,6 +53,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         hass.data[DOMAIN] = True
     await _register_dashboard_resource(hass)
+    if hass.http is not None:
+        integration = await async_get_integration(hass, DOMAIN)
+        await async_setup_panel(hass, f"{CARD_URL}?v={integration.version}")
 
     async def stop_tracking_on_shutdown(event):
         await stop_all_tracking(hass)
@@ -148,7 +152,8 @@ async def _read_radar_attributes(client, node_id: int, attributes: dict) -> dict
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Remove the action when the integration is unloaded."""
+    """Remove the panel and action when the integration is unloaded."""
     await stop_all_tracking(hass)
+    remove_panel(hass)
     hass.services.async_remove(DOMAIN, SERVICE_SNAPSHOT)
     return True

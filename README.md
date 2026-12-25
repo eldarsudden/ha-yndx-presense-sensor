@@ -36,6 +36,12 @@ Select **Device** in the card header to open that radar's device page in Home As
 
 The header uses the custom card title, then the Home Assistant area, then the device name. The compact map shows the coverage outline and detection zones together.
 
+## Radar management panel
+
+After installing or updating the integration, restart Home Assistant. Administrators will see **Yandex Presense Sensor** in the sidebar (also available at `/yndx-presence-sensor`). No dashboard configuration is required. All enabled Matter devices with model **YNDX-00525** are discovered automatically. The device's assigned Home Assistant Area is used as its title and as an area filter; if no Area is assigned, its device name is shown. Multiple sensors in the same Area stay separate and include their device names.
+
+The panel reuses the dashboard card's live occupancy, illuminance, radar maps, tracking controls and physical zone editor. Choose Compact, Full or Automatic layout; Compact is the default. The panel uses the automatic device-based card configuration and standard palette rather than reading or changing existing dashboard-specific colors, names or layout overrides. Existing Lovelace cards and local Matter pairing are unchanged.
+
 ## Edit zones on the radar
 
 Use a device-based card and the [Matter Server model with zone commands](tools/matter-server/README.md). The original tracking-only model needs updating. The editor uses Home Assistant's existing Matter connection and needs control permission for the radar. Tested protocol on YNDX-00525 build 83 and matter.js Server 1.6.1.
