@@ -33,11 +33,23 @@ function isBinarySensor(entity) {
   return typeof entity === "string" && /^binary_sensor\.[a-z0-9_]+$/.test(entity);
 }
 
+function normalizeColor(color, index) {
+  if (color === undefined) return undefined;
+  if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) {
+    throw new Error(`Zone ${index + 1} color must be a #RRGGBB hex color`);
+  }
+  return color.toLowerCase();
+}
+
+function zoneColor(zone, index) {
+  return zone?.color ?? ZONE_COLORS[index];
+}
+
 function normalizeZone(zone, index) {
   if (!isBinarySensor(zone?.entity)) {
     throw new Error(`zones[${index}].entity must be a binary_sensor`);
   }
-  return { entity: zone.entity, name: zone.name, rect: normalizeRect(zone.rect, index) };
+  return { entity: zone.entity, name: zone.name, color: normalizeColor(zone.color, index), rect: normalizeRect(zone.rect, index) };
 }
 
 function normalizeRect(rect, index) {
@@ -53,14 +65,14 @@ function normalizeRect(rect, index) {
 }
 
 function zoneLayout(zone, index) {
-  const { name, hidden, cells, ...position } = zone ?? {};
+  const { name, hidden, cells, color, ...position } = zone ?? {};
   if (cells !== undefined && (!Array.isArray(cells) || cells.some(
     (cell) => !Number.isInteger(cell) || cell < 0 || cell >= GRID_SIZE ** 2,
   ))) throw new Error(`Invalid map cells for zone ${index + 1}`);
   const rect = RECT_KEYS.every((coordinate) => Number.isFinite(position[coordinate]))
     ? Object.fromEntries(RECT_KEYS.map((coordinate) => [coordinate, position[coordinate]]))
     : undefined;
-  return { index, name, hidden, cells, rect: cells === undefined ? normalizeRect(rect, index) : undefined };
+  return { index, name, hidden, cells, color: normalizeColor(color, index), rect: cells === undefined ? normalizeRect(rect, index) : undefined };
 }
 
 function positionFor(cell) {
@@ -80,11 +92,11 @@ function layoutCells(zone) {
   return cells;
 }
 
-function createMapCell(cell, index, state) {
+function createMapCell(cell, index, state, color = ZONE_COLORS[index]) {
   const square = create("span", "map-cell");
   const { x, y } = positionFor(cell);
   Object.assign(square.style, { left: `${x}%`, top: `${y}%`, width: `${CELL_SIZE}%`, height: `${CELL_SIZE}%` });
-  square.style.setProperty("--zone-color", ZONE_COLORS[index]);
+  square.style.setProperty("--zone-color", color);
   square.dataset.state = state;
   return square;
 }
@@ -414,13 +426,16 @@ const STYLES = `
   .area {
     position: absolute; box-sizing: border-box; padding: 4px; overflow: hidden;
     display: grid; place-items: center; border: 2px solid var(--secondary-text-color);
-    border-radius: 5px; background: var(--card-background-color);
+    border-radius: 5px; background: color-mix(in srgb, var(--zone-color, var(--card-background-color)) 38%, var(--card-background-color));
     color: var(--primary-text-color); font: inherit; cursor: pointer;
   }
   .area[data-state="on"] {
     border-color: var(--success-color, #22804a);
     box-shadow: inset 0 0 0 2px var(--success-color, #22804a);
-    background: color-mix(in srgb, var(--success-color, #22804a) 22%, var(--card-background-color));
+    background: color-mix(in srgb, var(--zone-color, var(--success-color, #22804a)) 22%, var(--card-background-color));
+  }
+  .area[data-custom-color="true"][data-state="on"] {
+    background: color-mix(in srgb, var(--zone-color) 85%, var(--card-background-color));
   }
   .area[data-state="unavailable"] { border-style: dashed; }
   .area span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -586,7 +601,7 @@ class RadarZoneEditor {
     this.data.slots.forEach((_, i) => this.picker.add(new Option("", i)));
     this.picker.value = String(this.index);
     this.picker.onchange = () => this.select(Number(this.picker.value));
-    this.picker.style.borderInlineStart = "5px solid " + ZONE_COLORS[this.index];
+    this.picker.style.borderInlineStart = "5px solid " + zoneColor(this.owner.config.zones[this.index], this.index);
     const row = create("div", "radar-tools");
     this.toggle = control(slot.enabled ? t.disable : t.enable, () => this.request(slot.enabled ? "disable" : "enable"));
     row.append(this.picker);
@@ -600,7 +615,7 @@ class RadarZoneEditor {
     const { boundary, scale, zones } = this.data.map;
     addCoverage(this.grid, boundary);
     for (const zone of zones) {
-      if (zone.points?.length && zone.endpoint) this.grid.append(polygonArea(zone.points, ZONE_COLORS[zone.endpoint - 2]));
+      if (zone.points?.length && zone.endpoint) this.grid.append(polygonArea(zone.points, zoneColor(this.owner.config.zones[zone.endpoint - 2], zone.endpoint - 2)));
     }
     this.tiles = Array.from({length: 256}, () => create("span", "tile"));
     this.grid.append(...this.tiles);
@@ -648,12 +663,12 @@ class RadarZoneEditor {
       (!this.slot.editable ? this.t.readonly : this.dirty ? this.t.dirty : this.t.draw);
     const colors = new Map();
     for (const [i, slot] of this.data.slots.entries()) {
-      if (i !== this.index) for (const cell of slot.cells) colors.set(cell, ZONE_COLORS[i]);
+      if (i !== this.index) for (const cell of slot.cells) colors.set(cell, zoneColor(this.owner.config.zones[i], i));
     }
     this.tiles.forEach((tile, cell) => {
       const selected = this.cells.has(cell);
       tile.classList.toggle("painted", selected || colors.has(cell));
-      tile.style.backgroundColor = selected ? ZONE_COLORS[this.index] : colors.get(cell) || "";
+      tile.style.backgroundColor = selected ? zoneColor(this.owner.config.zones[this.index], this.index) : colors.get(cell) || "";
       tile.style.opacity = !selected && colors.has(cell) ? ".32" : "1";
       tile.classList.toggle("cursor", cell === this.cursor);
     });
@@ -1072,12 +1087,13 @@ class YndxPresenceCard extends MatterDeviceElement {
       const imported = importedByEndpoint.get(zone.index + 2);
       const state = imported?.enabled === false ? "unavailable" : stateOf(home, zone.entity);
       const name = names[i];
+      const color = zoneColor(zone, zone.index);
       const row = create("li");
       const stateLabel = imported?.enabled === false ? (ZONE_TEXT[locale] ?? ZONE_TEXT.en).disabled : labels[state];
       const status = this.zoneButton("zone", zone.entity, state, name, stateLabel);
       const label = create("span", "zone-label");
       const dot = create("span", "zone-dot");
-      dot.style.backgroundColor = ZONE_COLORS[zone.index];
+      dot.style.backgroundColor = color;
       label.append(dot, create("span", "", name));
       status.append(label, create("span", "zone-state", stateLabel));
       row.append(status);
@@ -1094,7 +1110,7 @@ class YndxPresenceCard extends MatterDeviceElement {
         continue;
       }
       if (imported?.points?.length) {
-        map.append(polygonArea(imported.points, ZONE_COLORS[zone.index], state));
+        map.append(polygonArea(imported.points, color, state));
         if (state === "on") map.append(occupiedOutline([imported.points], zone.index));
         addName(polygonLabelPosition(imported.points));
         continue;
@@ -1104,7 +1120,7 @@ class YndxPresenceCard extends MatterDeviceElement {
         for (const [left, top, right, bottom] of imported.rects) {
           const points = rectPoints(left, top, right, bottom);
           parts.push(points);
-          map.append(polygonArea(points, ZONE_COLORS[zone.index], state));
+          map.append(polygonArea(points, color, state));
         }
         if (state === "on") map.append(occupiedOutline(parts, zone.index));
         addName(rectsLabelPosition(imported.rects));
@@ -1112,7 +1128,7 @@ class YndxPresenceCard extends MatterDeviceElement {
       }
       if (zone.cells?.length) {
         const cells = [...new Set(zone.cells)];
-        for (const cell of cells) map.append(createMapCell(cell, zone.index, state));
+        for (const cell of cells) map.append(createMapCell(cell, zone.index, state, color));
         if (state === "on") {
           const parts = cells.map((cell) => {
             const { x, y } = positionFor(cell);
@@ -1125,6 +1141,10 @@ class YndxPresenceCard extends MatterDeviceElement {
       if (zone.rect) {
         const area = this.zoneButton("area", zone.entity, state, name, labels[state]);
         const { x, y, width, height } = zone.rect;
+        if (zone.color) {
+          area.style.setProperty("--zone-color", color);
+          area.dataset.customColor = "true";
+        }
         Object.assign(area.style, { left: `${x}%`, top: `${y}%`, width: `${width}%`, height: `${height}%` });
         area.append(create("span", "", name));
         map.append(area);
@@ -1193,6 +1213,8 @@ const EDITOR_STYLES = `
     font: inherit; color: inherit; background: var(--card-background-color);
     border: 1px solid var(--divider-color); border-radius: 6px; padding: 7px;
   }
+  input[type="color"] { box-sizing: border-box; width: 100%; min-width: 62px; height: 36px; cursor: pointer; padding: 3px; }
+  .zone-color-field { flex: 0 1 88px; }
   button { cursor: pointer; }
   button:disabled { cursor: default; opacity: .5; }
   button[aria-pressed="true"] { border-color: var(--primary-color); }
@@ -1227,6 +1249,16 @@ class YndxPresenceEditor extends MatterDeviceElement {
     this.aliceMap.type = "checkbox";
     this.zonePicker = create("select");
     this.zoneName = create("input");
+    this.zoneColorPicker = create("input");
+    this.zoneColorPicker.type = "color";
+    this.zoneColorField = labeledInput("Zone color", this.zoneColorPicker);
+    this.zoneColorField.className = "zone-color-field";
+    this.resetColorButton = this.button("Default color", () => {
+      const key = ZONE_KEYS[this.selectedZone];
+      const zone = { ...this.config[key] };
+      delete zone.color;
+      this.update({ ...this.config, [key]: zone });
+    });
     this.zoneHidden = create("input");
     this.zoneHidden.type = "checkbox";
     this.map = create("div", "map editor-map");
@@ -1252,7 +1284,7 @@ class YndxPresenceEditor extends MatterDeviceElement {
     const zoneFields = create("div", "fields");
     const hidden = labeledInput("Hide zone", this.zoneHidden);
     hidden.className = "checkbox";
-    zoneFields.append(labeledInput("Zone", this.zonePicker), labeledInput("Zone name", this.zoneName), hidden);
+    zoneFields.append(labeledInput("Zone", this.zonePicker), labeledInput("Zone name", this.zoneName), this.zoneColorField, this.resetColorButton, hidden);
     const toolbar = create("div", "toolbar");
     toolbar.append(this.eraseButton, this.clearButton, this.undoButton);
     this.drawing = create("section");
@@ -1272,6 +1304,8 @@ class YndxPresenceEditor extends MatterDeviceElement {
       this.refresh();
     });
     this.zoneName.addEventListener("change", () => this.updateZone({ name: this.zoneName.value }));
+    this.zoneColorPicker.addEventListener("change", () =>
+      this.updateZone({ color: this.zoneColorPicker.value }));
     this.zoneHidden.addEventListener("change", () => this.updateZone({ hidden: this.zoneHidden.checked }));
     this.map.addEventListener("pointerdown", (event) => this.startStroke(event));
     this.map.addEventListener("pointermove", (event) => {
@@ -1299,6 +1333,10 @@ class YndxPresenceEditor extends MatterDeviceElement {
     if (this.modeRussian === ru) return;
     this.modeRussian = ru;
     this.modeField.firstChild.textContent = ru ? "Вид карточки" : "Card layout";
+    if (this.zoneColorField) {
+      this.zoneColorField.firstChild.textContent = ru ? "Цвет зоны" : "Zone color";
+      this.resetColorButton.textContent = ru ? "Цвет по умолчанию" : "Default color";
+    }
     const names = ru ? ["Автоматически", "Компактный", "Полный"] : ["Automatic", "Compact", "Full"];
     this.displayMode.replaceChildren(...DISPLAY_MODES.map((mode, i) => new Option(names[i], mode)));
     this.displayMode.value = this.config?.display_mode ?? "auto";
@@ -1379,6 +1417,8 @@ class YndxPresenceEditor extends MatterDeviceElement {
     this.render(layout);
     const zone = this.config[ZONE_KEYS[this.selectedZone]];
     this.zoneName.value = zone?.name || "";
+    this.zoneColorPicker.value = zoneColor(zone, this.selectedZone);
+    this.resetColorButton.disabled = zone?.color === undefined;
     this.zoneHidden.checked = Boolean(zone?.hidden);
     this.clearButton.disabled = !layout[this.selectedZone].size;
     this.undoButton.disabled = !this.previousLayout;
@@ -1388,7 +1428,8 @@ class YndxPresenceEditor extends MatterDeviceElement {
   draw(layout = this.cellSets()) {
     const nodes = [];
     for (const [index, cells] of layout.entries()) {
-      for (const cell of cells) nodes.push(createMapCell(cell, index, index === this.selectedZone ? "selected" : "off"));
+      for (const cell of cells) nodes.push(createMapCell(cell, index, index === this.selectedZone ? "selected" : "off",
+        zoneColor(this.config[ZONE_KEYS[index]], index)));
     }
     const cursor = createMapCell(this.cursor, this.selectedZone, "");
     cursor.className = "cursor";

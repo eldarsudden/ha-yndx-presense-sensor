@@ -49,7 +49,7 @@ The editor reads the map again before writing and checks the result on the radar
 
 ## Map display
 
-Choose **Card layout** in the visual editor. **Automatic** follows the card width. **Compact** and **Full** apply the chosen layout at any width. In YAML, set `display_mode` to `auto`, `compact` or `full`. Existing cards default to `auto`. In compact layout, zone names appear directly on the map and the list below it is hidden. Occupied zones have a dark green label and a light green outline.
+Choose **Card layout** in the visual editor. **Automatic** follows the card width. **Compact** and **Full** apply the chosen layout at any width. In YAML, set `display_mode` to `auto`, `compact` or `full`. Existing cards default to `auto`. In compact layout, zone names appear directly on the map and the list below it is hidden. Occupied zones have a dark green label and a light green outline. For each zone, open the card editor, select the zone and choose **Zone color**. **Default color** restores its original palette color. The color is saved in the card configuration and is used in Compact, Full, and Automatic layouts, including the zone legend and physical zone editor preview. It does not change radar settings or the green occupied-state indicator.
 
 Each card reads the selected radar's field of view, grid, origin, range, and available zone geometry. The default Matter mode displays both polygon boundaries and painted detection zones reported as cell maps. The zone list and both editors use the name set in the card, then the name from the optional Alice map, then the Home Assistant entity name. Unnamed zones keep their slot numbers. The map refreshes automatically so zone changes made in Home with Alice can appear in Home Assistant. Matter Server must support reading the sensor's vendor-specific structures to display the local map.
 
@@ -60,7 +60,7 @@ To supply a display-only layout for a missing polygon, edit the card, select a z
 <details>
 <summary>YAML-managed dashboards or resources</summary>
 
-For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=1.0.5` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, and `cells` fields. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
+For resources managed in YAML, add `/yndx_presence/yndx-presence-card.js?v=1.0.5` to `lovelace.resources` with `type: module`. To add a device-based card by hand, set `type: custom:yndx-presence-card` and `device` to the Matter device's registry ID. Set `use_alice_map: true` to enable the optional Alice map. For map settings, use `zone_1` through `zone_5` with optional `name`, `hidden`, `color` (quoted `#RRGGBB`), and `cells` fields. For example, `zone_1: {name: Dining table, color: '#528bff'}`. Cells use zero-based row-major indices on a 20×20 grid. Existing rectangles defined by `x`, `y`, `width`, and `height` remain supported until you repaint the zone.
 
 Existing entity-based cards continue to work and can be edited in YAML. For example:
 
@@ -72,6 +72,7 @@ illuminance: sensor.yndx_00525_illuminance
 zones:
   - entity: binary_sensor.yndx_00525_occupancy_2
     name: Dining table
+    color: '#528bff'
     rect: {x: 12, y: 15, width: 35, height: 28}
   - entity: binary_sensor.yndx_00525_occupancy_3
     name: Counter
